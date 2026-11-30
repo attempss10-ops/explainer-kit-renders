@@ -1,0 +1,77 @@
+name: kit-frames
+
+# Computes cartoon-short-kit frames. Scheduled twice a day (03:00 and 15:00 IST).
+# Scheduled runs read queue.json: when enabled, they render its ranges (max 2 runners).
+# Manual dispatch renders the given project/ranges. Frames upload as artifacts;
+# the coordinator downloads and verifies them, then advances queue.json.
+
+on:
+  workflow_dispatch:
+    inputs:
+      project:
+        description: Project folder under projects/
+        required: true
+        default: ship_no_crew
+      ranges:
+        description: JSON list of frame ranges, e.g. ["0-271","272-543"]
+        required: true
+        default: '["0-271","272-543"]'
+  schedule:
+    - cron: '30 21 * * *'
+    - cron: '30 9 * * *'
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      project: ${{ steps.plan.outputs.project }}
+      ranges: ${{ steps.plan.outputs.ranges }}
+      enabled: ${{ steps.plan.outputs.enabled }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: plan
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "project=${{ inputs.project }}" >> "$GITHUB_OUTPUT"
+            echo "ranges=${{ inputs.ranges }}" >> "$GITHUB_OUTPUT"
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "project=$(jq -r .project queue.json)" >> "$GITHUB_OUTPUT"
+            echo "ranges=$(jq -c .ranges queue.json)" >> "$GITHUB_OUTPUT"
+            echo "enabled=$(jq -r .enabled queue.json)" >> "$GITHUB_OUTPUT"
+          fi
+
+  render:
+    needs: plan
+    if: needs.plan.outputs.enabled == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      max-parallel: 2
+      fail-fast: false
+      matrix:
+        range: ${{ fromJSON(needs.plan.outputs.ranges) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install Playwright Chromium
+        run: |
+          npm i -g playwright@1.49.1
+          for i in 1 2 3; do npx playwright install chromium && break || sleep 20; done
+      - name: Render frames
+        working-directory: projects/${{ needs.plan.outputs.project }}
+        env:
+          RESUME: '1'
+        run: |
+          mkdir -p node_modules
+          ln -sfn "$(npm root -g)/playwright" node_modules/playwright
+          node render.mjs frames "${{ matrix.range }}" 1 0.96
+          ls frames | wc -l
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frames-${{ needs.plan.outputs.project }}-${{ matrix.range }}
+          path: projects/${{ needs.plan.outputs.project }}/frames/
+          if-no-files-found: error
+          retention-days: 14
