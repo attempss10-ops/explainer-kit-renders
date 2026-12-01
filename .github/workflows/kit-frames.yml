@@ -30,10 +30,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - id: plan
+        env:
+          IN_PROJECT: ${{ inputs.project }}
+          IN_RANGES: ${{ inputs.ranges }}
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "project=${{ inputs.project }}" >> "$GITHUB_OUTPUT"
-            echo "ranges=${{ inputs.ranges }}" >> "$GITHUB_OUTPUT"
+            echo "project=$IN_PROJECT" >> "$GITHUB_OUTPUT"
+            echo "ranges=$IN_RANGES" >> "$GITHUB_OUTPUT"
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           else
             echo "project=$(jq -r .project queue.json)" >> "$GITHUB_OUTPUT"
