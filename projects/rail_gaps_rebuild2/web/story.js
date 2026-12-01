@@ -24,10 +24,10 @@ export const LIGHTS = {
 };
 export const lightFor = (S, f) => ({ ...LIGHTS[S.light] });
 const CAMS = {
-  b1: [{ f: 0, pos: [-1.7, 0.8, 7.2], look: [-1.7, 0.5, -6], fov: 50 }, { f: 80, pos: [-1.75, 0.72, 3.4], look: [-1.7, 0.48, -3], fov: 47 }, { f: 140, pos: [-1.8, 0.68, 1.2], look: [-1.7, 0.46, -2], fov: 45 }],
-  b2: [{ f: 141, pos: [-3.9, 0.8, 1.6], look: [-1.7, 0.42, -2.1], fov: 46 }, { f: 230, pos: [-3.8, 0.82, 0.9], look: [-1.7, 0.42, -2.2], fov: 45 }, { f: 295, pos: [0, 2.2, 8.8], look: [0, 1.25, -4], fov: 48 }],
-  b3: [{ f: 296, pos: [-0.9, 1.9, 3.6], look: [-2.1, 1.7, -1.4], fov: 46 }, { f: 380, pos: [-1.35, 1.85, 2.2], look: [-2.2, 1.75, -1.3], fov: 44 }, { f: 460, pos: [-1.5, 1.5, 1.6], look: [-1.75, 0.5, -2], fov: 44 }],
-  b4: [{ f: 461, pos: [-1.15, 0.85, 0.5], look: [-1.7, 0.46, -2], fov: 43 }, { f: 560, pos: [-1.25, 0.8, 0.2], look: [-1.7, 0.46, -2], fov: 42 }, { f: 630, pos: [-1.3, 0.78, 0.0], look: [-1.7, 0.46, -2], fov: 41 }],
+  b1: [{ f: 0, pos: [-1.7, 0.8, 7.2], look: [-1.7, 0.5, -6], fov: 50 }, { f: 80, pos: [-2.1, 0.72, 3.2], look: [-1.7, 0.48, -3], fov: 47 }, { f: 140, pos: [-2.7, 0.7, 0.9], look: [-1.7, 0.46, -2], fov: 45 }],
+  b2: [{ f: 141, pos: [-4.4, 0.72, 0.7], look: [-1.8, 0.52, -2.0], fov: 46 }, { f: 230, pos: [-4.3, 0.74, 0.3], look: [-1.8, 0.52, -2.1], fov: 45 }, { f: 295, pos: [0, 2.2, 8.8], look: [0, 1.25, -4], fov: 48 }],
+  b3: [{ f: 296, pos: [-0.9, 1.9, 3.6], look: [-2.6, 1.65, -2.0], fov: 46 }, { f: 380, pos: [-1.7, 1.8, 1.1], look: [-2.75, 1.65, -2.1], fov: 44 }, { f: 460, pos: [-2.0, 1.3, 0.5], look: [-1.75, 0.48, -2.0], fov: 44 }],
+  b4: [{ f: 461, pos: [-3.2, 0.74, -0.45], look: [-1.7, 0.46, -2.0], fov: 43 }, { f: 560, pos: [-3.15, 0.72, -0.6], look: [-1.7, 0.46, -2.0], fov: 42 }, { f: 630, pos: [-3.1, 0.7, -0.7], look: [-1.7, 0.46, -2.0], fov: 41 }],
   b5: [{ f: 631, pos: [-1.5, 1.1, 1.6], look: [-1.7, 0.5, -2.5], fov: 44 }, { f: 720, pos: [-0.6, 1.8, 5.4], look: [-1.2, 0.9, -3], fov: 46 }, { f: 785, pos: [0.2, 2.2, 8.6], look: [-0.4, 1.1, -4], fov: 47 }],
   b6: [{ f: 786, pos: [4.2, 3.2, 3.5], look: [1.7, 0.4, -13], fov: 47 }, { f: 940, pos: [3.9, 2.9, 1.8], look: [1.7, 0.4, -15], fov: 46 }, { f: 1085, pos: [3.4, 2.6, 0.6], look: [1.7, 0.5, -16], fov: 45 }],
   b7: [{ f: 1086, pos: [0.8, 10.7, -79], look: [0, 9.7, -86], fov: 45 }, { f: 1155, pos: [2.4, 11.0, -75], look: [0, 9.6, -86], fov: 46 }, { f: 1232, pos: [7.5, 12.5, -63], look: [0, 8.6, -86], fov: 48 }],
@@ -58,7 +58,7 @@ export const worldAt = (f) => {
       W.trainZ = lerp(-62, -20, smooth(ramp(f, 10, 140))); W.trainSpd = 1;
       break;
     case 'b2':
-      W.trainZ = lerp(-20, 7, smooth(ramp(f, 141, 262))); W.trainSpd = f < 262 ? 1 : 0; W.click = ramp(f, 198, 214) * (1 - ramp(f, 220, 240));
+      W.trainZ = lerp(-20, 7, smooth(ramp(f, 141, 262))); W.trainSpd = f < 262 ? 1 : 0; W.click = ramp(f, 205, 214) * (1 - ramp(f, 220, 240)); // front wheel reaches the joint near f211
       W.sunY = 0.25 * ramp(f, 221, 295); W.heat = 0.2 * ramp(f, 221, 295);
       break;
     case 'b3':
@@ -99,20 +99,17 @@ export const actorsAt = (f, T) => {
   const eng = (o, pos = [EX, 0, CZ], extra = {}) => out.push(R(T, 'engineer', { seed: 5, L: 'hang', R: 'hang', facing: 0, blink: blinkAt(f, 5), bob: bob(f), ...o }, pos, { s: CS, ...extra }));
   const ins = (o, pos = [IX, 0, -2.6], extra = {}) => out.push(R(T, 'inspector', { seed: 7, L: 'hang', R: 'hang', facing: 0, blink: blinkAt(f, 7), bob: bob(f + 9), ...o }, pos, { s: CS, ...extra }));
   switch (S.id) {
-    case 'b1': {
-      const wk = ramp(f, 60, 125), walking = f >= 60 && f < 125;
-      eng({ expr: 'neutral', look: 0.4, facing: 1, headTilt: q(3 + 3 * wk, 1), stoop: q(0.5 * wk, 2),
-        walk: walking ? 1 : 0, phase: walkPhase(f), bob: walking ? walkBob(f) : bob(f) }, [q(lerp(-3.4, EX, smooth(wk)), 3), 0, CZ]);
-      break; }
+    case 'b1':
+      break; // rail-level glide stays clean: train + joint carry the opening
     case 'b2': {
-      eng({ expr: f >= 221 ? 'smile' : 'duty', look: 0.5, facing: 1, headTilt: 5, stoop: 0.5, R: f >= 185 ? 'point' : 'hang' }, [-3.7, 0, -4.6]);
+      // wheel insert stays clean: no character in b2
       break; }
     case 'b3': {
-      eng({ expr: f >= 391 ? 'puzzled' : 'duty', look: f >= 391 ? 0.2 : 0.5, facing: f >= 391 ? 0 : 1, headTilt: q(f >= 391 ? 3 : 6, 1), stoop: q(0.5 * (1 - ramp(f, 370, 420)), 2), R: f >= 326 ? 'point' : 'hang' });
+      eng({ expr: f >= 391 ? 'puzzled' : 'duty', look: f >= 391 ? 0.2 : 0.5, facing: f >= 391 ? 0 : 1, headTilt: q(f >= 391 ? 3 : 6, 1), stoop: q(0.5 * (1 - ramp(f, 370, 420)), 2), R: f >= 326 ? 'point' : 'hang' }, [-2.85, 0, -2.3]);
       ins({ expr: f >= 391 ? 'puzzled' : 'stern', look: -0.5, facing: -1, headTilt: 3, L: f >= 326 ? 'point' : 'hang' });
       break; }
     case 'b4': {
-      eng({ expr: 'duty', look: 0.55, facing: 1, headTilt: q(5 + 3 * ramp(f, 568, 630), 1), stoop: 0.55, R: 'point' }, [-2.75, 0, -3.5]);
+      // macro joint insert stays clean: no character in b4
       break; }
     case 'b5': {
       eng({ expr: f >= 741 ? 'smile' : 'duty', look: 0.45, facing: 1, headTilt: 3, stoop: q(0.55 * (1 - ramp(f, 690, 730)), 2), R: f >= 755 ? 'up' : 'point' }, [EX + 0.3, 0, CZ]);

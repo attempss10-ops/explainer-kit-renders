@@ -234,7 +234,7 @@ const leftSegs = []; // {mesh, z0, len, side:-1 near side grows toward joint}
     for (const j of [...joints, -64]) {
       const len = zTop - j - 0.16;
       const m = add(box(0.11, 0.16, len), railM, LX + off, 0.38, j + 0.16 + len / 2, env, { cast: false });
-      add(box(0.16, 0.05, len), railTopM, LX + off, 0.48, 0, m, { cast: false });
+      add(box(0.16, 0.05, len), railTopM, 0, 0.10, 0, m, { cast: false }); // local: rail-top strip on the rail body
       leftSegs.push({ m, zc: j + 0.16 + len / 2, len, joint: j });
       zTop = j;
     }
@@ -247,7 +247,7 @@ const rightSegs = [];
   for (const off of [-GAUGE, GAUGE]) {
     for (let z = 9; z >= -64; z -= 2.0) {
       const m = add(box(0.11, 0.16, 2.02), railM, RX + off, 0.38, z - 1, env, { cast: false });
-      add(box(0.16, 0.05, 2.02), railTopM, RX + off, 0.48, 0, m, { cast: false });
+      add(box(0.16, 0.05, 2.02), railTopM, 0, 0.10, 0, m, { cast: false }); // local: rail-top strip on the rail body
       rightSegs.push({ m, z0: z - 1, off });
     }
   }
