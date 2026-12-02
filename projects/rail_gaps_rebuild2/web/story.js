@@ -19,8 +19,8 @@ const ramp = (f, a, b) => clamp((f - a) / (b - a));
 const pop = (f, a, d = 12) => { const t = ramp(f, a, a + d); return t <= 0 ? 0 : t < 1 ? 1 + 0.25 * Math.sin(t * Math.PI) : 1; };
 
 export const LIGHTS = {
-  day: { az: 130, el: 42, sky: '#cfe8ff', ground: '#3f6128', hemi: 0.78, sun: '#fff6e0', sunI: 3.5, fog: '#d8ecfa', fogNear: 30, fogFar: 380, skyTop: '#3d8be0', skyHor: '#eaf6ff', sat: 1.3, waterDeep: '#1f5f7a', waterShal: '#4fa8bf', glint: '#e9f6ff', vig: 0.16, shadowExt: 18 },
-  hot: { az: 95, el: 62, sky: '#ffe9c4', ground: '#5f5226', hemi: 0.82, sun: '#ffe9b0', sunI: 3.9, fog: '#f7e3ba', fogNear: 30, fogFar: 370, skyTop: '#4a97e6', skyHor: '#fff3d6', sat: 1.34, waterDeep: '#1f5f7a', waterShal: '#4fa8bf', glint: '#e9f6ff', vig: 0.16, shadowExt: 18 },
+  day: { az: 130, el: 42, sky: '#cfe8ff', ground: '#84b25c', hemi: 1.15, sun: '#fff6e0', sunI: 3.5, fog: '#d8ecfa', fogNear: 30, fogFar: 380, skyTop: '#3d8be0', skyHor: '#eaf6ff', sat: 1.3, waterDeep: '#1f5f7a', waterShal: '#4fa8bf', glint: '#e9f6ff', vig: 0.08, lift: '#161310', shadowExt: 18 },
+  hot: { az: 95, el: 62, sky: '#ffe9c4', ground: '#b89f58', hemi: 1.2, sun: '#ffe9b0', sunI: 3.9, fog: '#f7e3ba', fogNear: 30, fogFar: 370, skyTop: '#4a97e6', skyHor: '#fff3d6', sat: 1.34, waterDeep: '#1f5f7a', waterShal: '#4fa8bf', glint: '#e9f6ff', vig: 0.08, lift: '#161310', shadowExt: 18 },
 };
 export const lightFor = (S, f) => ({ ...LIGHTS[S.light] });
 const CAMS = {

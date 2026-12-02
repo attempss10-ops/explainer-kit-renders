@@ -16,19 +16,19 @@ const camera = new THREE.PerspectiveCamera(40, W / H, 0.08, 1500);
 const rx = (a) => a * Math.PI / 180;
 
 // ---------- materials ----------
-const grad = (() => { const d = new Uint8Array([34, 34, 34, 255, 255, 255, 255, 255]); const t = new THREE.DataTexture(d, 2, 1); t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true; return t; })();
+const grad = (() => { const d = new Uint8Array([118, 118, 118, 255, 255, 255, 255, 255]); const t = new THREE.DataTexture(d, 2, 1); t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true; return t; })();
 const toon = (opts) => new THREE.MeshToonMaterial({ gradientMap: grad, ...opts });
 const texM = (c, rx_ = 1, ry_ = 1, color = '#ffffff') => toon({ map: P.tex(c, rx_, ry_), color });
 const M = {
-  plank: texM(P.planks(1), 1, 6), beam: texM(P.beam(2), 1, 2), beamDark: texM(P.beam(3, [28, 36, 30]), 1, 2),
+  plank: texM(P.planks(1), 1, 6), beam: texM(P.beam(2), 1, 2), beamDark: texM(P.beam(3, [112, 120, 106]), 1, 2),
   rot: texM(P.rotten(4), 1, 1), rotB: texM(P.rotten(14), 1, 1),
   stone: texM(P.stone(4), 1, 1), stoneMoss: texM(P.mossy(P.stone(4), 5, 1.2), 1, 1),
   grass: texM(P.grass(6), 40, 40), dirt: texM(P.dirt(7), 6, 30), plaster: texM(P.plaster(8), 1, 1), plaster2: texM(P.plaster(18, 28), 1, 1),
   roof: texM(P.roof(9), 2, 2), marble: texM(P.marble(10), 1, 1), marbleTop: toon({ color: '#ece2cf' }),
-  trunk: toon({ color: '#6a4a32' }), cypress: toon({ color: '#3f6b36' }), pine: toon({ color: '#5c8a3c' }), bush: toon({ color: '#6c9a42' }),
+  trunk: toon({ color: '#8a6543' }), cypress: toon({ color: '#558a49' }), pine: toon({ color: '#5c8a3c' }), bush: toon({ color: '#6c9a42' }),
   hill: toon({ color: '#7aa64c' }), hillFar: toon({ color: '#86ad60' }), mount: toon({ color: '#8fa7b8' }), snow: toon({ color: '#f4f6fa' }),
-  iron: toon({ color: '#5c5a57' }), bronze: toon({ color: '#b08a4a' }), wood: toon({ color: '#7a5434' }), door: toon({ color: '#5a3a24' }),
-  window: toon({ color: '#2b2430' }), red: toon({ color: '#b8282b' }),
+  iron: toon({ color: '#a09c95' }), bronze: toon({ color: '#c79f5c' }), wood: toon({ color: '#9e7147' }), door: toon({ color: '#7f5434' }),
+  window: toon({ color: '#4d4456' }), red: toon({ color: '#b8282b' }),
 };
 M.banner = new THREE.MeshToonMaterial({ gradientMap: grad, map: P.tex(P.banner()), alphaTest: 0.5, side: THREE.DoubleSide });
 // helmet
@@ -85,8 +85,8 @@ const hemi = new THREE.HemisphereLight('#ffffff', '#ffffff', 1); scene.add(hemi)
 const sun = new THREE.DirectionalLight('#ffffff', 2); sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03; sun.shadow.radius = 4;
 scene.add(sun); scene.add(sun.target);
-const fill = new THREE.DirectionalLight('#bcd8ff', 0.55); fill.position.set(-30, 18, 28); scene.add(fill); scene.add(fill.target);
-const rim = new THREE.DirectionalLight('#ffd9a0', 0.75); rim.position.set(-12, 14, -45); scene.add(rim); scene.add(rim.target);
+const fill = new THREE.DirectionalLight('#cfe4ff', 0.95); fill.position.set(-30, 18, 28); scene.add(fill); scene.add(fill.target);
+const rim = new THREE.DirectionalLight('#ffe2b0', 1.05); rim.position.set(-12, 14, -45); scene.add(rim); scene.add(rim.target);
 scene.fog = new THREE.Fog('#ffffff', 40, 600);
 
 // ---------- world: highway + car cutaway (own builds) ----------
@@ -116,7 +116,7 @@ const labelPlane = (w, h) => {
 const env = new THREE.Group(); world.add(env);
 {
   const g = add(new THREE.PlaneGeometry(1600, 1600), texM(P.grass(6), 160, 160), 0, -0.02, -320, env, { cast: false }); g.rotation.x = -Math.PI / 2;
-  const bal = add(tbox(8.6, 0.22, 640, 3), texM(P.stone(4), 3, 80, '#a79b88'), 0, 0.09, -290, env, { cast: false });
+  const bal = add(tbox(8.6, 0.22, 640, 3), texM(P.stone(4), 3, 80, '#d8cdb8'), 0, 0.09, -290, env, { cast: false });
   for (const [x, z, s] of [[-42, -130, 16], [40, -140, 18]]) { const h = add(new THREE.SphereGeometry(s, 16, 10), M.hillFar, x, -s * 0.62, z, env, { cast: false }); h.scale.y = 0.5; }
 }
 const trees = [];
@@ -144,7 +144,7 @@ for (let i = 0; i < 10; i++) {
 // ---- bespoke density: ballast stones, grass tufts, rocks, cracks, poles, tower ----
 {
   const rr = P.rng(4242);
-  const stoneM = mat('#7d7a72'), stoneM2 = mat('#5d5a52');
+  const stoneM = mat('#aaa69c'), stoneM2 = mat('#918c81');
   for (let i = 0; i < 240; i++) {
     const s = 0.05 + rr() * 0.11;
     const st = add(new THREE.DodecahedronGeometry(s, 0), rr() > 0.5 ? stoneM : stoneM2, (rr() - 0.5) * 8.2, 0.2, 8 - rr() * 74, env, { cast: false });
@@ -210,7 +210,7 @@ const bridge = new THREE.Group(); bridge.position.set(0, 0, -86); env.add(bridge
 }
 
 // ===== tracks =====
-const railM = mat('#8a8f96'), railTopM = mat('#d7dde6'), sleeperM = mat('#6e5138');
+const railM = mat('#bcc5d1'), railTopM = toon({ color: '#f4f8fd', emissive: '#66727f' }), sleeperM = mat('#9c7550');
 const LX = -1.7, RX = 1.7, GAUGE = 0.38;
 function sleepers(x, parent) {
   const list = [];
@@ -285,7 +285,7 @@ sunDisc.userData.ndSkip = true; sunDisc.userData.sky = true; scene.add(sunDisc);
 const train = new THREE.Group(); world.add(train);
 const trainWheels = [];
 {
-  const bodyM = mat('#e2574c'), cabM = mat('#2c3e50'), wagM = mat('#3a7bd5'), wag2M = mat('#f39c12');
+  const bodyM = mat('#e2574c'), cabM = mat('#3d5a74'), wagM = mat('#3a7bd5'), wag2M = mat('#f39c12');
   const loco = new THREE.Group(); train.add(loco);
   add(tbox(1.5, 0.9, 3.4, 1.2), bodyM, 0, 1.05, 0, loco);
   add(tbox(1.4, 1.0, 1.1, 1), cabM, 0, 1.95, -1.05, loco);
@@ -298,7 +298,7 @@ const trainWheels = [];
     add(box(1.2, 0.4, 0.06), M.window, 0, 1.35, 1.22, w);
   }
   for (const gz of [1.2, -0.2, -1.4, -3.6, -6.4]) for (const sx of [-0.42, 0.42]) {
-    const wh = add(new THREE.CylinderGeometry(0.3, 0.3, 0.12, 14), mat('#1c1f24'), sx, 0.3, gz, train);
+    const wh = add(new THREE.CylinderGeometry(0.3, 0.3, 0.12, 14), toon({ color: '#565d66', emissive: '#23282e' }), sx, 0.3, gz, train);
     wh.rotation.z = Math.PI / 2; trainWheels.push(wh);
   }
 }
