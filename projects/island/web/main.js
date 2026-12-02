@@ -1,7 +1,7 @@
 import * as THREE from './lib/three.module.js';
 import * as T from './toon.js';
 import * as P from './paint.js';
-import { SHOTS, TOTAL, PH, smooth, shotAt, camAt, dofAt, LIGHTS, lightFor, actorsAt, worldAt, fxAt } from './story.js';
+import { SHOTS, TOTAL, shotAt, camAt, dofAt, LIGHTS, lightFor, actorsAt, worldAt, fxAt } from './story.js';
 
 const W = 1080, H = 1920;
 const canvas = document.getElementById('c');
@@ -110,201 +110,106 @@ const labelPlane = (w, h) => {
 };
 
 
-// ===== ISLAND WORLD (own builds, researched layout — see REFERENCE_RESEARCH.md) =====
-// One continuous sea-and-island world: elongated rocky island (steep shore, no sand),
-// Atlantic forest on lower slopes, bare rock + grass on high ground, 1909 lighthouse,
-// restriction buoys, tourist boat offshore, Navy patrol boat, research landing.
-const groundY = (x, z) => {
-  const dx = x / 58, dz = (z + 48) / 18, r2 = dx * dx + dz * dz;
-  const m = Math.max(0, 1 - r2);
-  let h = Math.pow(m, 0.7) * 6.5;
-  const px = x - 26, pz = z + 50;
-  h += 3.5 * Math.exp(-(px * px + pz * pz) / 160);
-  h += (Math.sin(x * 0.35) * Math.cos(z * 0.3) * 0.4 + Math.sin(x * 0.11 + z * 0.07) * 0.5) * m;
-  return h - 0.6;
-};
-// ocean to the horizon
-const ocean = add(new THREE.PlaneGeometry(1700, 1700), new THREE.MeshBasicMaterial({ color: '#3590b8', fog: true }), 0, -0.12, -120, world, { cast: false }); ocean.userData.ndSkip = true; ocean.rotation.x = -Math.PI / 2;
-const foam = [];
-for (let i = 0; i < 16; i++) { const w = add(box(2.2 + (i % 3) * 0.7, 0.06, 0.22), mat('#dff4fb'), -30 + i * 4.1, 0.02, -26.5 - (i % 4) * 1.1, world, { cast: false }); w.userData.x0 = w.position.x; w.userData.ndSkip = true; foam.push(w); }
-for (let i = 0; i < 10; i++) { const w = add(box(3 + (i % 3), 0.06, 0.25), mat('#bfe9f7'), -40 + i * 8.5, 0.0, 14 + (i % 3) * 7, world, { cast: false }); w.userData.x0 = w.position.x; w.userData.ndSkip = true; foam.push(w); }
-// island terrain
+// ===== ISLAND WORLD (own builds) =====
+const water = add(new THREE.PlaneGeometry(120, 120), mat('#2e7fa8'), 0, -0.28, -20, world, { cast: false }); water.rotation.x = -Math.PI / 2;
+const waves = [];
+for (let i = 0; i < 10; i++) { const w = add(box(1.6 + (i % 3) * 0.5, 0.07, 0.16), mat('#bfe9f7'), -8 + i * 1.7, -0.18, -3.5 - (i % 4) * 1.6, world, { cast: false }); w.userData.x0 = w.position.x; waves.push(w); }
+// island background
+const island = new THREE.Group(); island.position.set(0.6, 0, -9); world.add(island);
 {
-  const g = new THREE.PlaneGeometry(190, 95, 110, 55); g.rotateX(-Math.PI / 2);
-  const p = g.attributes.position;
-  for (let i = 0; i < p.count; i++) p.setY(i, groundY(p.getX(i), p.getZ(i) - 48));
-  g.computeVertexNormals();
-  add(g, M.grass, 0, 0, -48, world, { cast: false });
+  const hill = add(new THREE.SphereGeometry(5.2, 18, 12), mat('#4e8a3c'), 0, -2.2, 0, island, { cast: false }); hill.scale.set(1.25, 0.62, 0.8);
+  const rock = add(new THREE.SphereGeometry(2.2, 12, 8), mat('#8a8f96'), 3.4, -0.4, 0.8, island); rock.scale.set(1.1, 0.7, 0.8);
+  const sand = add(new THREE.SphereGeometry(3.4, 14, 8), mat('#e8d29a'), -1.2, -1.15, 1.6, island, { cast: false }); sand.scale.set(1.3, 0.35, 0.7);
 }
-// distant mainland silhouette (north, across the sea gap) + smaller western islet
+const crowns = [];
+for (const [x, z, s] of [[-2.6, -0.5, 1], [-0.8, -1.2, 1.2], [1.2, -0.8, 0.9], [2.6, -1.4, 1.1], [-3.8, 0.4, 0.8], [0.2, 0.6, 0.75]]) {
+  const t = new THREE.Group(); t.position.set(x, 0.7, z); island.add(t);
+  add(new THREE.CylinderGeometry(0.13, 0.2, 1.5 * s, 6), M.trunk, 0, 0.7 * s, 0, t);
+  const c = add(new THREE.SphereGeometry(1.0 * s, 12, 8), M.pine, 0, 1.9 * s, 0, t); c.scale.y = 0.85; crowns.push(c);
+  const c2 = add(new THREE.SphereGeometry(0.65 * s, 10, 8), M.bush, 0.55 * s, 1.55 * s, 0.2, t); crowns.push(c2);
+}
+// lighthouse + sweeping beam
+const lighthouse = new THREE.Group(); lighthouse.position.set(3.9, 0.6, -1.6); island.add(lighthouse);
+add(new THREE.CylinderGeometry(0.34, 0.44, 2.6, 10), mat('#f4f1ea'), 0, 1.3, 0, lighthouse);
+add(new THREE.CylinderGeometry(0.38, 0.38, 0.5, 10), mat('#b8282b'), 0, 1.9, 0, lighthouse);
+add(new THREE.ConeGeometry(0.5, 0.6, 10), mat('#2c3e50'), 0, 2.95, 0, lighthouse);
+const beam = add(new THREE.ConeGeometry(0.85, 5.5, 12, 1, true), new THREE.MeshBasicMaterial({ color: '#fff3b0', transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide }), 0, 2.55, 0, lighthouse, { cast: false });
+beam.geometry.translate(0, -2.75, 0); beam.userData.ndSkip = true; beam.renderOrder = 2;
+const beamPivot = new THREE.Group(); beamPivot.position.set(0, 2.55, 0); lighthouse.add(beamPivot); beamPivot.add(beam); beam.position.set(0, 0, 0); beam.rotation.z = Math.PI / 2.3;
+// patrol light post on shore
+const patrolLight = add(new THREE.SphereGeometry(0.16, 10, 8), new THREE.MeshBasicMaterial({ color: '#ff5252' }), -3.2, 1.1, 2.2, island, { cast: false });
+patrolLight.userData.ndSkip = true;
+add(new THREE.CylinderGeometry(0.05, 0.05, 1.1, 6), M.iron, -3.2, 0.55, 2.2, island);
+// NO LANDING sign
+const signG = new THREE.Group(); signG.position.set(1.15, 0, -2.2); world.add(signG);
+add(tbox(0.12, 1.7, 0.12, 1), M.beam, 0, 0.85, 0, signG);
+const noLanding = labelPlane(1.7, 0.85); noLanding.position.set(0, 1.9, 0.08); signG.add(noLanding); noLanding.userData.set('NO LANDING', '#b8282b', '#ffffff', 72);
+// name board
+const nameBoard = labelPlane(4.4, 0.95); nameBoard.position.set(0.3, 3.3, -3.6); world.add(nameBoard); nameBoard.userData.set('ILHA DA QUEIMADA GRANDE', '#2c3e50', '#ffffff', 54);
+// barrier arm
+const barrierG = new THREE.Group(); barrierG.position.set(1.7, 0, -1.4); world.add(barrierG);
+add(tbox(0.3, 1.1, 0.3, 1), mat('#f39c12'), 0, 0.55, 0, barrierG);
+const barrierArm = new THREE.Group(); barrierArm.position.set(0, 1.05, 0); barrierG.add(barrierArm);
+{ const a = add(box(2.6, 0.14, 0.14), mat('#e74c3c'), -1.3, 0, 0, barrierArm); const b = add(box(0.5, 0.16, 0.16), mat('#ffffff'), -1.9, 0, 0, barrierArm); const c = add(box(0.5, 0.16, 0.16), mat('#ffffff'), -0.8, 0, 0, barrierArm); }
+// boat foreground
+const boatG = new THREE.Group(); world.add(boatG);
 {
-  const mg = new THREE.Group(); mg.position.set(-30, 0, -335); world.add(mg);
-  for (const [x, s] of [[-140, 90], [-60, 120], [30, 100], [110, 80]]) { const h = add(new THREE.SphereGeometry(s, 12, 8), mat('#7fae7a'), x, -s * 0.3, 0, mg, { cast: false }); h.scale.y = 0.5; }
-  const islet = add(new THREE.SphereGeometry(9, 12, 8), mat('#6f9a52'), -105, -2.2, -60, world, { cast: false }); islet.scale.set(1.5, 0.42, 0.8);
-  const isletRock = add(new THREE.SphereGeometry(4, 10, 7), mat('#8a8f96'), -101, -0.6, -58, world, { cast: false }); isletRock.scale.set(1.2, 0.5, 0.8);
+  add(tbox(7.5, 0.22, 3.4, 2), M.plank, 0, -0.12, 0.7, boatG, { cast: false });
+  add(tbox(7.5, 0.7, 0.18, 2), mat('#b03a2e'), 0, 0.2, 2.35, boatG);
+  add(tbox(0.18, 0.7, 3.4, 2), mat('#b03a2e'), -3.7, 0.2, 0.7, boatG);
+  add(tbox(0.18, 0.7, 3.4, 2), mat('#b03a2e'), 3.7, 0.2, 0.7, boatG);
+  add(new THREE.CylinderGeometry(0.07, 0.09, 3.4, 6), M.beam, 2.6, 1.7, -0.6, boatG);
+  add(box(0.7, 0.45, 0.05), mat('#e74c3c'), 2.25, 2.9, -0.6, boatG);
 }
-// rocks (shore boulders + outcrops)
+// beach set
+const beachG = new THREE.Group(); world.add(beachG);
 {
-  const r = P.rng(42);
-  for (let i = 0; i < 80; i++) {
-    const x = -60 + r() * 120, z = -64 + r() * 36, y = groundY(x, z);
-    if (y < -0.7) continue;
-    const s = 0.4 + r() * 1.2;
-    const rock = add(new THREE.DodecahedronGeometry(s, 0), mat(i % 3 ? '#8a8f96' : '#7d838c'), x, y + s * 0.25, z, world);
-    rock.scale.y = 0.62; rock.rotation.set(r() * 0.6, r() * 3, r() * 0.4);
-  }
-  for (let i = 0; i < 14; i++) { const x = -34 + i * 5.2, z = -29.6 - (i % 3) * 0.7; const rock = add(new THREE.DodecahedronGeometry(1.1 + (i % 3) * 0.35, 0), mat('#868d96'), x, 0.05, z, world); rock.scale.y = 0.55; rock.rotation.y = i * 0.7; }
+  const sand = add(new THREE.PlaneGeometry(18, 12), mat('#e8d29a'), 0, -0.02, 0, beachG, { cast: false }); sand.rotation.x = -Math.PI / 2;
+  const branch = add(new THREE.CylinderGeometry(0.09, 0.13, 3.6, 6), M.trunk, 0.9, 1.5, -0.9, beachG); branch.rotation.z = 1.15;
+  add(new THREE.CylinderGeometry(0.16, 0.24, 2.2, 6), M.trunk, -0.6, 1.1, -1.1, beachG);
+  const c = add(new THREE.SphereGeometry(1.3, 12, 8), M.pine, -0.6, 2.9, -1.1, beachG); crowns.push(c);
 }
-// forest (lower slopes) + grass tufts + banana clump
-const crowns = [], tufts = [];
+const umbrellaG = new THREE.Group(); umbrellaG.position.set(-0.9, 0, -0.2); beachG.add(umbrellaG);
+add(new THREE.CylinderGeometry(0.045, 0.045, 2.2, 6), M.iron, 0, 1.1, 0, umbrellaG);
+add(new THREE.ConeGeometry(1.25, 0.5, 10), mat('#e74c3c'), 0, 2.25, 0, umbrellaG);
+// evolution set
+const evoG = new THREE.Group(); world.add(evoG);
 {
-  const r = P.rng(7);
-  let placed = 0;
-  for (let i = 0; i < 320 && placed < 60; i++) {
-    const x = -58 + r() * 116, z = -62 + r() * 30, y = groundY(x, z);
-    if (y < 0.5 || y > 5.8) continue;
-    if (Math.hypot(x + 5, z + 30) < 8 || Math.hypot(x - 10, z + 34) < 4.5 || Math.hypot(x - 26, z + 50) < 9) continue;
-    const s = 0.8 + r() * 0.55, t = new THREE.Group(); t.position.set(x, y - 0.15, z); world.add(t);
-    add(new THREE.CylinderGeometry(0.13, 0.22, 2.2 * s, 6), M.trunk, 0, 1.1 * s, 0, t);
-    const c = add(new THREE.SphereGeometry(1.35 * s, 11, 8), M.pine, 0, 2.9 * s, 0, t); c.scale.y = 0.85; crowns.push(c);
-    const c2 = add(new THREE.SphereGeometry(0.85 * s, 10, 7), M.bush, 0.6 * s, 2.3 * s, 0.25, t); crowns.push(c2);
-    placed++;
-  }
-  for (let i = 0; i < 70; i++) {
-    const x = -56 + r() * 112, z = -63 + r() * 33, y = groundY(x, z);
-    if (y < 0.1) continue;
-    const t = add(new THREE.ConeGeometry(0.2, 0.55, 5), mat('#5c9440'), x, y + 0.22, z, world, { cast: false }); tufts.push(t);
-  }
-  for (const [x, z] of [[-11, -34.5], [-10.2, -33.6], [-12, -33.8]]) {
-    const y = groundY(x, z); const b = new THREE.Group(); b.position.set(x, y, z); world.add(b);
-    add(new THREE.CylinderGeometry(0.09, 0.13, 1.7, 6), mat('#7a9a4a'), 0, 0.85, 0, b);
-    for (let k = 0; k < 4; k++) { const leaf = add(box(1.5, 0.05, 0.34), mat('#4e8a3c'), Math.cos(k * 1.7) * 0.6, 1.85, Math.sin(k * 1.7) * 0.6, b, { cast: false }); leaf.rotation.y = -k * 1.7; leaf.rotation.z = 0.35; crowns.push(leaf); }
-  }
+  const main = add(new THREE.SphereGeometry(2.6, 14, 10), mat('#5c8a3c'), -3.4, -1.0, -1.6, evoG, { cast: false }); main.scale.set(1.2, 0.6, 0.8);
+  const isl = add(new THREE.SphereGeometry(2.4, 14, 10), mat('#4e8a3c'), 2.4, -0.9, -1.6, evoG, { cast: false }); isl.scale.set(1.2, 0.62, 0.8);
+  add(new THREE.CylinderGeometry(0.13, 0.2, 1.4, 6), M.trunk, 2.2, 0.6, -1.8, evoG);
+  const c = add(new THREE.SphereGeometry(0.95, 12, 8), M.pine, 2.2, 1.9, -1.8, evoG); crowns.push(c);
 }
-// hero branch tree (forest edge)
-const branchY = groundY(10, -34) + 1.7;
+const bridge = add(box(3.6, 0.22, 1.1), mat('#c9a86a'), -0.4, 0.05, -1.6, evoG);
+const tlBar = add(box(3.2, 0.2, 0.1), mat('#f39c12'), 0, 3.15, -1.2, evoG, { cast: false }); tlBar.geometry.translate(1.6, 0, 0); tlBar.position.x = -1.6;
+const tlLabel = labelPlane(2.2, 0.55); tlLabel.position.set(0, 3.75, -1.2); evoG.add(tlLabel); tlLabel.userData.set('11,000 YEARS', '#2c3e50', '#ffd93b', 84);
+// research cones
+const researchG = new THREE.Group(); world.add(researchG);
+for (let i = 0; i < 4; i++) { const cone = add(new THREE.ConeGeometry(0.22, 0.55, 8), mat('#e67e22'), -1.8 + i * 1.1, 0.28, -0.7, researchG); add(box(0.5, 0.06, 0.5), mat('#d35400'), -1.8 + i * 1.1, 0.03, -0.7, researchG); }
+// golden lancehead snake (3D)
+const snakeG = new THREE.Group(); world.add(snakeG);
+const goldM = mat('#d9a441'), goldD = mat('#b07d2a');
+let snakeHead, snakeTongue;
 {
-  const y = groundY(9.4, -34.4);
-  add(new THREE.CylinderGeometry(0.17, 0.26, 3.6, 7), M.trunk, 9.4, y + 1.8, -34.4, world);
-  const branch = add(new THREE.CylinderGeometry(0.09, 0.13, 3.4, 6), M.trunk, 10.4, branchY, -34, world); branch.rotation.z = Math.PI / 2 - 0.12;
-  const c = add(new THREE.SphereGeometry(1.5, 11, 8), M.pine, 9.4, y + 4.3, -34.4, world); c.scale.y = 0.85; crowns.push(c);
-  const c2 = add(new THREE.SphereGeometry(0.95, 10, 7), M.bush, 12.8, branchY + 1.1, -35.4, world); crowns.push(c2);
+  for (let i = 0; i < 6; i++) { const seg = add(new THREE.SphereGeometry(0.24 - i * 0.018, 10, 8), i % 2 ? goldD : goldM, -i * 0.22, 0.14 + Math.sin(i * 1.2) * 0.04, Math.sin(i * 1.6) * 0.13, snakeG); seg.scale.y = 0.72; }
+  const neck = add(new THREE.CylinderGeometry(0.1, 0.14, 0.85, 8), goldM, 0.32, 0.5, 0, snakeG); neck.rotation.z = -0.35;
+  snakeHead = add(new THREE.SphereGeometry(0.2, 12, 8), goldM, 0.55, 0.95, 0, snakeG); snakeHead.scale.set(1.35, 0.8, 0.9);
+  add(new THREE.SphereGeometry(0.045, 6, 5), mat('#1a1a1a'), 0.66, 1.02, 0.11, snakeG, { cast: false });
+  add(new THREE.SphereGeometry(0.045, 6, 5), mat('#1a1a1a'), 0.66, 1.02, -0.11, snakeG, { cast: false });
+  snakeTongue = add(box(0.3, 0.03, 0.05), mat('#e74c3c'), 0.85, 0.92, 0, snakeG, { cast: false });
 }
-// lighthouse (1909, high ground) + keeper ruin + solar panel
-const lampMat = new THREE.MeshBasicMaterial({ color: '#ffe9a0' });
-const beamPivot = new THREE.Group();
+// bird (3D)
+const birdG = new THREE.Group(); world.add(birdG);
+let wingL, wingR;
 {
-  const y = groundY(26, -50);
-  const lh = new THREE.Group(); lh.position.set(26, y - 0.2, -50); world.add(lh);
-  add(new THREE.CylinderGeometry(0.72, 1.05, 6.2, 12), mat('#f4f1ea'), 0, 3.1, 0, lh);
-  add(new THREE.CylinderGeometry(1.02, 1.02, 0.32, 12), mat('#2c3e50'), 0, 6.35, 0, lh);
-  const lamp = add(new THREE.CylinderGeometry(0.56, 0.56, 0.85, 10), lampMat, 0, 6.95, 0, lh, { cast: false }); lamp.userData.ndSkip = true;
-  add(new THREE.ConeGeometry(0.85, 0.7, 10), mat('#2c3e50'), 0, 7.7, 0, lh);
-  beamPivot.position.set(0, 6.95, 0); lh.add(beamPivot);
-  const beam = add(new THREE.ConeGeometry(1.6, 15, 12, 1, true), new THREE.MeshBasicMaterial({ color: '#fff3b0', transparent: true, opacity: 0.1, depthWrite: false, side: THREE.DoubleSide }), 0, 0, 0, beamPivot, { cast: false });
-  beam.geometry.translate(0, -7.5, 0); beam.rotation.z = Math.PI / 2.15; beam.userData.ndSkip = true; beam.renderOrder = 2;
-  const panel = add(box(1.5, 0.08, 1.0), mat('#24466e'), 1.9, 1.0, 1.2, lh); panel.rotation.x = -0.5;
-  add(new THREE.CylinderGeometry(0.05, 0.05, 1.0, 6), M.iron, 1.9, 0.5, 1.2, lh);
-  const ruin = new THREE.Group(); ruin.position.set(-3.6, 0.1, 2.6); lh.add(ruin);
-  add(tbox(2.6, 1.15, 0.25, 1), M.stone, 0, 0.58, -1.1, ruin); add(tbox(2.6, 0.8, 0.25, 1), M.stone, 0, 0.4, 1.1, ruin);
-  add(tbox(0.25, 1.0, 2.4, 1), M.stone, -1.3, 0.5, 0, ruin); add(tbox(0.25, 0.65, 2.4, 1), M.stone, 1.3, 0.33, 0, ruin);
+  const body = add(new THREE.SphereGeometry(0.17, 10, 8), mat('#5fa8bf'), 0, 0, 0, birdG); body.scale.set(1.4, 0.85, 0.85);
+  add(new THREE.SphereGeometry(0.11, 8, 6), mat('#dcebf8'), 0.24, 0.06, 0, birdG);
+  const beak = add(new THREE.ConeGeometry(0.05, 0.16, 5), mat('#f39c12'), 0.38, 0.04, 0, birdG); beak.rotation.z = -Math.PI / 2;
+  wingL = add(box(0.34, 0.03, 0.2), mat('#2e86c1'), -0.02, 0.08, 0.2, birdG); wingL.geometry.translate(0, 0, 0.1);
+  wingR = add(box(0.34, 0.03, 0.2), mat('#2e86c1'), -0.02, 0.08, -0.2, birdG); wingR.geometry.translate(0, 0, -0.1);
 }
-// signs at the rocky landing
-{
-  add(new THREE.CylinderGeometry(0.06, 0.06, 1.6, 6), M.beam, -8.2, 0.8, -30.8, world); add(new THREE.CylinderGeometry(0.06, 0.06, 1.6, 6), M.beam, -3.8, 0.8, -30.8, world);
-  const nameBoard = labelPlane(5.4, 1.05); nameBoard.position.set(-6, 1.85, -30.8); world.add(nameBoard); nameBoard.userData.set('ILHA DA QUEIMADA GRANDE', '#2c3e50', '#ffffff', 54);
-  add(new THREE.CylinderGeometry(0.06, 0.06, 1.4, 6), M.beam, -2.6, 0.7, -29.9, world);
-  const noLanding = labelPlane(2.0, 1.0); noLanding.position.set(-2.6, 1.65, -29.9); world.add(noLanding); noLanding.userData.set('NO LANDING', '#b8282b', '#ffffff', 72);
-}
-// research landing: slabs, cone-marked path, medical case, snake hook
-{
-  for (let i = 0; i < 6; i++) { const s = add(box(1.7, 0.3, 1.5), mat('#8f959e'), -7 + i * 0.95, 0.22, -30 + (i % 2) * 0.35, world); s.rotation.y = i * 0.14; }
-  for (let i = 0; i < 5; i++) { const x = -6.6 + i * 0.55, z = -29.8 - i * 0.8; add(new THREE.ConeGeometry(0.2, 0.52, 8), mat('#e67e22'), x, 0.55, z, world); add(box(0.46, 0.06, 0.46), mat('#d35400'), x, 0.3, z, world); }
-  const med = add(box(0.72, 0.46, 0.26), mat('#f4f1ea'), -4.5, 0.62, -30.2, world); med.rotation.y = 0.3;
-  add(box(0.3, 0.1, 0.03), mat('#b8282b'), -4.42, 0.62, -30.05, world, { cast: false }); add(box(0.1, 0.3, 0.03), mat('#b8282b'), -4.42, 0.62, -30.05, world, { cast: false });
-  const hook = add(new THREE.CylinderGeometry(0.03, 0.03, 1.6, 6), M.iron, -5.3, 0.85, -30.8, world); hook.rotation.z = 0.5;
-  const hookTip = add(new THREE.TorusGeometry(0.09, 0.025, 6, 10, Math.PI), M.iron, -4.95, 1.55, -30.8, world, { cast: false }); hookTip.rotation.z = -0.6;
-}
-// restriction buoys
-const buoys = [];
-for (let i = 0; i < 7; i++) {
-  const b = new THREE.Group(); b.position.set(-18 + i * 6, 0, -20 + Math.sin(i * 1.2) * 1.2); world.add(b);
-  add(new THREE.SphereGeometry(0.36, 10, 8), mat('#e67e22'), 0, 0.05, 0, b); add(new THREE.ConeGeometry(0.16, 0.4, 7), mat('#f4f1ea'), 0, 0.48, 0, b);
-  buoys.push(b);
-}
-// tourist boat (stays offshore)
-const boatG = new THREE.Group(); boatG.position.set(-3, 0, 2); world.add(boatG);
-{
-  add(tbox(6.4, 0.25, 3.0, 2), M.plank, 0, 0.35, 0, boatG, { cast: false });
-  add(tbox(6.4, 0.65, 0.18, 2), mat('#b03a2e'), 0, 0.55, 1.45, boatG); add(tbox(6.4, 0.65, 0.18, 2), mat('#b03a2e'), 0, 0.55, -1.45, boatG);
-  add(tbox(0.18, 0.65, 3.0, 2), mat('#b03a2e'), -3.15, 0.55, 0, boatG); add(tbox(0.18, 0.65, 3.0, 2), mat('#b03a2e'), 3.15, 0.55, 0, boatG);
-  add(new THREE.CylinderGeometry(0.05, 0.07, 2.2, 6), M.beam, -2.6, 1.5, -0.6, boatG);
-  add(box(0.5, 0.3, 0.05), mat('#e74c3c'), -2.85, 2.45, -0.6, boatG);
-}
-// Navy patrol boat
-const patrolG = new THREE.Group(); world.add(patrolG);
-const patrolLightMat = new THREE.MeshBasicMaterial({ color: '#ff5252' });
-{
-  add(box(5.4, 0.7, 1.9), mat('#5d6d7e'), 0, 0.35, 0, patrolG);
-  const bow = add(new THREE.ConeGeometry(0.95, 1.4, 4), mat('#5d6d7e'), 3.2, 0.35, 0, patrolG); bow.rotation.z = -Math.PI / 2; bow.rotation.y = Math.PI / 4; bow.scale.set(1, 1, 0.72);
-  add(box(1.8, 1.0, 1.5), mat('#f4f1ea'), -0.3, 1.2, 0, patrolG);
-  add(new THREE.CylinderGeometry(0.05, 0.05, 1.6, 6), M.iron, -0.3, 2.4, 0, patrolG);
-  const pl = add(new THREE.SphereGeometry(0.16, 10, 8), patrolLightMat, -0.3, 3.25, 0, patrolG, { cast: false }); pl.userData.ndSkip = true;
-}
-// poacher dinghy
-const dinghyG = new THREE.Group(); world.add(dinghyG);
-{
-  const hull = add(new THREE.CylinderGeometry(1.25, 1.05, 0.38, 12), mat('#2c3e50'), 0, 0.12, 0, dinghyG); hull.scale.set(1.45, 1, 0.85);
-  add(box(2.2, 0.1, 1.1), mat('#3d5266'), 0, 0.32, 0, dinghyG, { cast: false });
-}
-// golden lanceheads (golden body, darker dorsal blotches, lance head)
-const goldM = mat('#d9a441'), goldD = mat('#b07d2a'), blotchM = mat('#6e4f1d');
-const makeSnake = (n = 9, sc = 1) => {
-  const g = new THREE.Group(); world.add(g);
-  const segs = [], blotches = [];
-  for (let i = 0; i < n; i++) {
-    const s = add(new THREE.SphereGeometry((0.17 - i * 0.008) * sc, 10, 8), i % 2 ? goldD : goldM, 0, 0, 0, g); s.scale.y = 0.72; segs.push(s);
-    if (i % 2 === 0) { const b = add(new THREE.SphereGeometry(0.085 * sc, 7, 5), blotchM, 0, 0, 0, g, { cast: false }); b.scale.set(1.25, 0.4, 0.8); blotches.push(b); }
-  }
-  const head = new THREE.Group(); g.add(head);
-  const hs = add(new THREE.SphereGeometry(0.18 * sc, 12, 8), goldM, 0, 0, 0, head); hs.scale.set(1.5, 0.72, 0.95);
-  const snout = add(new THREE.ConeGeometry(0.1, 0.22, 7), goldM, 0.3, -0.02, 0, head, { cast: false }); snout.rotation.z = -Math.PI / 2;
-  add(new THREE.SphereGeometry(0.04, 6, 5), mat('#1a1a1a'), 0.1, 0.06, 0.1, head, { cast: false });
-  add(new THREE.SphereGeometry(0.04, 6, 5), mat('#1a1a1a'), 0.1, 0.06, -0.1, head, { cast: false });
-  const tongue = add(box(0.3, 0.025, 0.045), mat('#e74c3c'), 0.48, -0.03, 0, head, { cast: false });
-  return { g, segs, blotches, head, tongue };
-};
-const heroSnake = makeSnake(9, 1.55), shoreSnake = makeSnake(10, 1.25), forestSnake = makeSnake(8);
-const shoreHeadX = (f) => {
-  const K = [[0, 4], [118, 2.2], [142, 2.2], [400, 9], [700, -1], [800, -1], [885, -7.5], [1000, -12], [1061, 4]];
-  for (let i = 0; i < K.length - 1; i++) if (f <= K[i + 1][0]) { const t = smooth((f - K[i][0]) / (K[i + 1][0] - K[i][0])); return K[i][1] + (K[i + 1][1] - K[i][1]) * t; }
-  return 4;
-};
-const placeSnake = (sn, headFn, f, raise = 0, tongueOn = false) => {
-  const hp = headFn(f);
-  sn.head.position.set(hp[0], hp[1] + raise * 0.5, hp[2]);
-  const hp2 = headFn(Math.min(TOTAL - 1, f + 3));
-  sn.head.rotation.y = Math.atan2(-(hp2[2] - hp[2]), hp2[0] - hp[0] + 0.0001);
-  sn.head.rotation.z = raise * 0.35;
-  sn.tongue.visible = tongueOn && (f % 24) < 7;
-  sn.segs.forEach((s, i) => {
-    const p = headFn(Math.max(0, f - (i + 1) * 3));
-    s.position.set(p[0], p[1] + raise * Math.max(0, 0.28 - i * 0.07), p[2]);
-    if (sn.blotches[i >> 1] && i % 2 === 0) sn.blotches[i >> 1].position.set(p[0], p[1] + 0.1 + raise * Math.max(0, 0.28 - i * 0.07), p[2]);
-  });
-};
-// birds
-const makeBird = (col) => {
-  const g = new THREE.Group(); world.add(g);
-  const body = add(new THREE.SphereGeometry(0.17, 10, 8), mat(col), 0, 0, 0, g); body.scale.set(1.4, 0.85, 0.85);
-  add(new THREE.SphereGeometry(0.11, 8, 6), mat('#dcebf8'), 0.24, 0.06, 0, g);
-  const beak = add(new THREE.ConeGeometry(0.05, 0.16, 5), mat('#f39c12'), 0.38, 0.04, 0, g); beak.rotation.z = -Math.PI / 2;
-  const wl = add(box(0.34, 0.03, 0.22), mat('#2e86c1'), -0.02, 0.08, 0.2, g); wl.geometry.translate(0, 0, 0.11);
-  const wr = add(box(0.34, 0.03, 0.22), mat('#2e86c1'), -0.02, 0.08, -0.2, g); wr.geometry.translate(0, 0, -0.11);
-  return { g, wl, wr };
-};
-const heroBird = makeBird('#5fa8bf'), ambBird1 = makeBird('#7fb6c9'), ambBird2 = makeBird('#5fa8bf');
-// clouds: painted billboards, drifting (loop-safe)
+
+// clouds: painted billboards, drifting
 const clouds = [];
 { const r = P.rng(90);
   for (let i = 0; i < 10; i++) {
@@ -315,45 +220,42 @@ const clouds = [];
     m.userData.ndSkip = true; m.userData.x0 = m.position.x; m.renderOrder = -1; scene.add(m); clouds.push(m);
   } }
 
-function worldState(W, f) {
-  const ph = PH(f);
-  foam.forEach((w, i) => { w.position.x = w.userData.x0 + Math.sin(ph * 8 + i * 1.7) * 0.4; w.position.y = 0.0 + Math.sin(ph * 10 + i) * 0.03; });
-  crowns.forEach((c, i) => { c.rotation.z = Math.sin(ph * 3 + i * 1.3) * 0.025; });
-  tufts.forEach((t, i) => { t.rotation.z = Math.sin(ph * 4 + i * 0.9) * 0.08; });
-  buoys.forEach((b, i) => { b.position.y = Math.sin(ph * 6 + i * 1.1) * 0.09; b.rotation.z = Math.sin(ph * 6 + i) * 0.06; });
-  beamPivot.rotation.y = ph * 2;
-  lampMat.color.setHex(Math.sin(ph * 12) > 0.55 ? 0xfff6c8 : 0xffe9a0);
-  boatG.position.y = W.boatY; boatG.rotation.z = W.boatRoll; boatG.rotation.y = W.touristYaw;
-  patrolG.position.set(W.patrol.x, Math.sin(ph * 6 + 2.1) * 0.05, W.patrol.z); patrolG.rotation.y = W.patrolYaw; patrolG.rotation.z = Math.sin(ph * 6 + 2.8) * 0.008;
-  patrolLightMat.color.setHex(Math.sin(ph * 24) > 0 ? 0xff5252 : 0x4a7dff);
-  dinghyG.position.set(W.dinghy.x, W.dinghy.y, W.dinghy.z); dinghyG.rotation.y = 0.5; dinghyG.rotation.z = Math.sin(ph * 6 + 1.9) * 0.012;
-  // hero snake: coiled on the branch, tracks and strikes the bird
-  {
-    const cx = 10.4, cy = branchY + 0.12, cz = -34;
-    heroSnake.segs.forEach((s, i) => {
-      const a = i * 0.85 + 0.6;
-      s.position.set(cx + Math.cos(a) * 0.58, cy + i * 0.016, cz + Math.sin(a) * 0.4);
-      if (heroSnake.blotches[i >> 1] && i % 2 === 0) heroSnake.blotches[i >> 1].position.set(s.position.x, s.position.y + 0.1, s.position.z);
-    });
-    const trackSway = W.heroTrack ? Math.sin(ph * 30) * 0.06 : 0;
-    heroSnake.head.position.set(cx + 0.3 - W.heroStrike * 0.62 - W.heroRecoil * 0.1, cy + 0.42 + W.heroStrike * 0.24, cz + trackSway);
-    heroSnake.head.rotation.y = Math.PI + trackSway * 2; heroSnake.head.rotation.z = -W.heroStrike * 0.2;
-    heroSnake.tongue.visible = (W.heroTrack > 0 || (f >= 400 && f < 520)) && (f % 24) < 7;
-  }
-  placeSnake(shoreSnake, (ff) => { const x = shoreHeadX(ff); return [x, 0.42, -29.6 + Math.sin(x * 0.8) * 0.3]; }, f, W.shoreRaise, f < 160 || (f >= 800 && f < 900));
-  placeSnake(forestSnake, (ff) => { const a = PH(ff) * 2; const x = -16 + Math.cos(a) * 3.2, z = -40 + Math.sin(a) * 2.2; return [x, groundY(x, z) + 0.22, z]; }, f, 0, false);
-  // birds
-  heroBird.g.visible = W.bird.vis > 0;
-  heroBird.g.position.set(W.bird.x, W.bird.y, W.bird.z);
-  heroBird.g.rotation.y = f >= 575 && f < 880 ? 0 : 0.5;
-  const flapH = Math.sin(ph * 42) * 0.6 * W.bird.flap; heroBird.wl.rotation.x = flapH; heroBird.wr.rotation.x = -flapH;
-  for (const [b, r, hgt, cyc, off] of [[ambBird1, 34, 17, 2, 0], [ambBird2, 26, 14, 3, 2.1]]) {
-    const a = ph * cyc + off;
-    b.g.position.set(Math.cos(a) * r, hgt + Math.sin(ph * 5 + off) * 0.8, -48 + Math.sin(a) * r * 0.55);
-    b.g.rotation.y = -a;
-    const fl = Math.sin(ph * 36 + off * 3) * 0.5; b.wl.rotation.x = fl; b.wr.rotation.x = -fl;
-  }
-  clouds.forEach((c, i) => { c.position.x = c.userData.x0 + Math.sin(ph + i) * 18; });
+function worldState(S, f) {
+  boatG.visible = S.set === 'boat'; beachG.visible = S.set === 'beach' || S.set === 'research';
+  evoG.visible = S.set === 'evo'; researchG.visible = S.set === 'research';
+  island.visible = S.set === 'boat' || S.set === 'island';
+  water.visible = S.set !== 'beach' && S.set !== 'research';
+  waves.forEach((w, i) => { w.visible = water.visible; w.position.x = w.userData.x0 + Math.sin(f * 0.05 + i * 1.7) * 0.35; w.position.y = -0.18 + Math.sin(f * 0.09 + i) * 0.03; });
+  crowns.forEach((c, i) => { c.rotation.z = Math.sin(f * 0.04 + i * 1.3) * 0.03; });
+  beamPivot.rotation.y = f * 0.03;
+  boatG.position.y = Math.sin(f * 0.07) * 0.05; boatG.rotation.z = Math.sin(f * 0.05) * 0.008;
+  const patrolOn = (S.patrol || 0) > 0;
+  patrolLight.visible = patrolOn; patrolLight.material.color.setHex(Math.sin(f * 0.5) > 0 ? 0xff5252 : 0x7a1f1f);
+  signG.visible = (S.sign || 0) > 0.02; signG.scale.setScalar(Math.max(0.01, S.sign || 0));
+  nameBoard.visible = (S.nameScale || 0) > 0.02; nameBoard.scale.setScalar(Math.max(0.01, S.nameScale || 0));
+  barrierG.visible = S.set === 'boat' && f >= 286 && f <= 399;
+  umbrellaG.visible = S.set === 'beach';
+  barrierArm.rotation.z = (1 - (S.barrier || 0)) * 1.25;
+  umbrellaG.rotation.z = (1 - (S.umbrella ?? 1)) * 1.35; umbrellaG.position.y = -(1 - (S.umbrella ?? 1)) * 0.35;
+  bridge.position.y = 0.05 - (1 - (S.bridge ?? 1)) * 0.85;
+  tlBar.scale.x = Math.max(0.01, S.timeline || 0); tlLabel.visible = (S.timeline || 0) > 0.45;
+  // snake placement per set
+  const rise = S.snake || 0;
+  snakeG.visible = rise > 0.02;
+  if (S.set === 'boat') snakeG.position.set(0.95, -0.55 + rise * 0.75, -2.0);
+  else if (S.set === 'evo') snakeG.position.set(1.3, 0.05 + rise * 0.1, -1.2);
+  else if (S.set === 'research') snakeG.position.set(1.9, 0.05, -1.6);
+  else snakeG.position.set(0.75, 0.55 + rise * 0.35, -0.7);
+  const lunge = S.lunge || 0;
+  snakeG.position.x -= lunge * 0.55; snakeG.position.y += lunge * 0.3;
+  snakeHead.position.x = 0.55 + ((S.snakeTrack || 0) ? Math.sin(f * 0.12) * 0.08 : 0) - lunge * 0.25;
+  snakeTongue.visible = (S.snakeTrack || 0) > 0 && (f % 24) < 7;
+  // bird flight
+  birdG.visible = (S.bird || 0) > 0 || S.set === 'island' || S.set === 'boat';
+  if (S.set === 'evo') { const t = Math.min(1, Math.max(0, (f - 580) / 60)); birdG.position.set(3.2 - t * 4.6, 1.7 + t * 0.5 + Math.sin(f * 0.2) * 0.08, -1.0); birdG.rotation.y = Math.PI; }
+  else { birdG.position.set(Math.sin(f * 0.012) * 3.4, 3.3 + Math.sin(f * 0.06) * 0.25, -3.6); birdG.rotation.y = Math.cos(f * 0.012) > 0 ? Math.PI / 2 : -Math.PI / 2; }
+  const flap = Math.sin(f * 0.55) * 0.55; wingL.rotation.x = flap; wingR.rotation.x = -flap;
+  clouds.forEach((c, i) => { c.position.x = c.userData.x0 + Math.sin(f * 0.002 + i) * 18; });
   waterU.t.value = f / 30;
 }
 
@@ -459,7 +361,7 @@ function drawActors(list, cam) {
     c.mat.color.set(a.tint || '#ffffff'); c.mat.opacity = a.alpha ?? 1;
     c.mesh.castShadow = a.shadow !== false;
     c.mesh.renderOrder = a.order || 2;
-    if (a.blob !== false) { c.blob.visible = true; c.blob.position.set(a.x, (a.ground ?? DECK) + 0.02, a.z); c.blob.scale.set(0.95 * s, 0.6 * s, 1); }
+    if (a.blob !== false && a.y < DECK + 0.5) { c.blob.visible = true; c.blob.position.set(a.x, (a.ground ?? DECK) + 0.02, a.z); c.blob.scale.set(0.95 * s, 0.6 * s, 1); }
   });
 }
 
