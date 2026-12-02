@@ -5,14 +5,14 @@ import { SHOTS, TOTAL, shotAt, camAt, dofAt, LIGHTS, lightFor, actorsAt, worldAt
 
 const W = 1080, H = 1920;
 const canvas = document.getElementById('c');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, preserveDrawingBuffer: true });
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
 renderer.setPixelRatio(1); renderer.setSize(W, H, false);
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.NoToneMapping;
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(40, W / H, 0.08, 1500);
+const camera = new THREE.PerspectiveCamera(40, W / H, 0.08, 6000);
 const rx = (a) => a * Math.PI / 180;
 
 // ---------- materials ----------
@@ -70,7 +70,7 @@ const tbox = (w, h, d, t = 2) => {
 
 // ---------- sky ----------
 const skyU = { top: { value: new THREE.Color() }, hor: { value: new THREE.Color() }, sunDir: { value: new THREE.Vector3() }, sunCol: { value: new THREE.Color() }, sunSize: { value: 0 } };
-const sky = new THREE.Mesh(new THREE.SphereGeometry(1200, 32, 16), new THREE.ShaderMaterial({
+const sky = new THREE.Mesh(new THREE.SphereGeometry(3500, 32, 16), new THREE.ShaderMaterial({
   uniforms: skyU, side: THREE.BackSide, depthWrite: false, fog: false,
   vertexShader: `varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
   fragmentShader: `uniform vec3 top, hor, sunDir, sunCol; uniform float sunSize; varying vec3 vP;
@@ -83,7 +83,7 @@ sky.userData.sky = true; scene.add(sky);
 // ---------- lights ----------
 const hemi = new THREE.HemisphereLight('#ffffff', '#ffffff', 1); scene.add(hemi);
 const sun = new THREE.DirectionalLight('#ffffff', 2); sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03; sun.shadow.radius = 4;
+sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.05; sun.shadow.radius = 3;
 scene.add(sun); scene.add(sun.target);
 const fill = new THREE.DirectionalLight('#cfe4ff', 0.95); fill.position.set(-30, 18, 28); scene.add(fill); scene.add(fill.target);
 const rim = new THREE.DirectionalLight('#ffe2b0', 1.05); rim.position.set(-12, 14, -45); scene.add(rim); scene.add(rim.target);
@@ -115,14 +115,21 @@ const labelPlane = (w, h) => {
 // ===== environment: two-track railway (own builds) =====
 const env = new THREE.Group(); world.add(env);
 {
-  const g = add(new THREE.PlaneGeometry(6000, 6000), texM(P.grass(6), 600, 600), 0, -0.02, -600, env, { cast: false }); g.rotation.x = -Math.PI / 2;
-  const bal = add(tbox(8.6, 0.22, 560, 3), texM(P.stone(4), 3, 80, '#d8cdb8'), 0, 0.09, -270, env, { cast: false });
-  for (const [x, z, s] of [[-42, -130, 16], [40, -140, 18]]) { const h = add(new THREE.SphereGeometry(s, 16, 10), M.hillFar, x, -s * 0.62, z, env, { cast: false }); h.scale.y = 0.5; }
+  // Real landscape first: terrain runs far beyond every camera framing in all directions.
+  const groundTex = P.tex(P.grass(6), 150, 150); groundTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  const g = add(new THREE.PlaneGeometry(14000, 14000), toon({ map: groundTex }), 0, -0.06, -900, env, { cast: false }); g.rotation.x = -Math.PI / 2; g.receiveShadow = true;
+  const balM = texM(P.stone(4), 1, 1, '#d8cdb8');
+  add(tbox(8.6, 0.22, 865, 3), balM, 0, 0.09, -112.5, env, { cast: false }); // near ballast z +320..-545
+  add(tbox(8.6, 0.22, 1323, 3), balM, 0, 0.09, -1238.5, env, { cast: false }); // far ballast z -577..-1900
+  const hillSpots = [[-42, -130, 16], [40, -140, 18], [-90, -420, 34], [95, -520, 40], [-130, -800, 55], [140, -950, 62], [-180, -1250, 80], [190, -1450, 90], [-260, -1750, 120], [270, -1900, 130], [-70, 180, 26], [80, 240, 30]];
+  for (const [x, z, s] of hillSpots) { const h = add(new THREE.SphereGeometry(s, 18, 10), s > 70 ? M.mount : M.hillFar, x, -s * 0.62, z, env, { cast: false }); h.scale.y = 0.5; }
 }
 const trees = [];
-for (let i = 0; i < 24; i++) {
+for (let i = 0; i < 95; i++) {
+  const z = 240 - i * 24;
+  if (z < -530 && z > -590) continue; // keep the river clear
   const side = i % 2 ? 1 : -1, t = new THREE.Group();
-  t.position.set(side * (13 + (i % 3) * 3), 0, -10 - i * 24);
+  t.position.set(side * (13 + (i % 5) * 4), 0, z);
   add(new THREE.CylinderGeometry(0.14, 0.2, 1.6, 7), M.trunk, 0, 0.8, 0, t);
   const s = 0.9 + (i % 4) * 0.18;
   const c = add(new THREE.SphereGeometry(1.35 * s, 12, 8), M.pine, 0, 2.7 * s, 0, t); c.scale.y = 0.9; t.userData.crown = c;
@@ -147,39 +154,42 @@ for (let i = 0; i < 24; i++) {
   const stoneM = mat('#aaa69c'), stoneM2 = mat('#918c81');
   for (let i = 0; i < 420; i++) {
     const s = 0.05 + rr() * 0.11;
-    const st = add(new THREE.DodecahedronGeometry(s, 0), rr() > 0.5 ? stoneM : stoneM2, (rr() - 0.5) * 8.2, 0.2, 8 - rr() * 560, env, { cast: false });
+    const st = add(new THREE.DodecahedronGeometry(s, 0), rr() > 0.5 ? stoneM : stoneM2, (rr() - 0.5) * 8.2, 0.2, 300 - rr() * 2200, env, { cast: false });
     st.rotation.set(rr() * 3, rr() * 3, rr() * 3);
   }
   const tuftM = mat('#4e7d2e'), tuftM2 = mat('#6da344');
   for (let i = 0; i < 260; i++) {
     const side = rr() > 0.5 ? 1 : -1;
-    const t = add(new THREE.ConeGeometry(0.16 + rr() * 0.14, 0.4 + rr() * 0.35, 6), rr() > 0.5 ? tuftM : tuftM2, side * (4.6 + rr() * 9), 0.18, 8 - rr() * 560, env, { cast: false });
+    const t = add(new THREE.ConeGeometry(0.16 + rr() * 0.14, 0.4 + rr() * 0.35, 6), rr() > 0.5 ? tuftM : tuftM2, side * (4.6 + rr() * 9), 0.18, 300 - rr() * 2200, env, { cast: false });
     t.rotation.z = (rr() - 0.5) * 0.3;
   }
   for (let i = 0; i < 70; i++) {
     const side = rr() > 0.5 ? 1 : -1, s = 0.25 + rr() * 0.7;
-    const rk = add(new THREE.DodecahedronGeometry(s, 0), stoneM2, side * (5.5 + rr() * 14), s * 0.4, 6 - rr() * 560, env);
+    const rk = add(new THREE.DodecahedronGeometry(s, 0), stoneM2, side * (5.5 + rr() * 14), s * 0.4, 300 - rr() * 2200, env);
     rk.rotation.set(rr() * 3, rr() * 3, 0); rk.scale.y = 0.65;
   }
   const crackM = mat('#3a2f22');
   for (let i = 0; i < 70; i++) {
     const side = rr() > 0.5 ? 1 : -1;
-    const cr = add(box(0.05, 0.015, 0.7 + rr() * 1.6), crackM, side * (4.8 + rr() * 10), 0.005, 6 - rr() * 560, env, { cast: false });
+    const cr = add(box(0.05, 0.015, 0.7 + rr() * 1.6), crackM, side * (4.8 + rr() * 10), 0.02, 300 - rr() * 2200, env, { cast: false });
     cr.rotation.y = rr() * 3.1;
   }
-  for (let i = 0; i < 28; i++) { // bushes
+  for (let i = 0; i < 95; i++) { // bushes
+    const z = 220 - i * 24; if (z < -530 && z > -590) continue;
     const side = i % 2 ? 1 : -1;
-    const b = add(new THREE.SphereGeometry(0.55 + (i % 3) * 0.16, 9, 7), i % 3 ? M.bush : tuftM, side * (6.2 + (i % 4) * 1.4), 0.42, -3 - i * 20, env);
+    const b = add(new THREE.SphereGeometry(0.55 + (i % 3) * 0.16, 9, 7), i % 3 ? M.bush : tuftM, side * (6.2 + (i % 4) * 1.4), 0.42, z, env);
     b.scale.y = 0.72;
   }
-  for (let i = 0; i < 24; i++) { // telegraph poles, left side
-    const p = new THREE.Group(); p.position.set(-6.4, 0, -4 - i * 24); env.add(p);
+  for (let i = 0; i < 90; i++) { // telegraph poles, left side
+    const z = 240 - i * 24; if (z < -530 && z > -590) continue;
+    const p = new THREE.Group(); p.position.set(-6.4, 0, z); env.add(p);
     add(new THREE.CylinderGeometry(0.07, 0.09, 4.6, 7), M.beamDark, 0, 2.3, 0, p);
     add(box(1.5, 0.1, 0.1), M.beamDark, 0, 4.25, 0, p);
     add(box(1.1, 0.09, 0.09), M.beamDark, 0, 3.85, 0, p);
   }
-  for (let i = 0; i < 60; i++) add(box(0.12, 0.85, 0.12), M.wood, 5.6, 0.42, 4 - i * 9.5, env); // fence posts right
-  add(box(0.06, 0.1, 560), M.wood, 5.6, 0.68, -270, env, { cast: false });
+  for (let i = 0; i < 230; i++) { const z = 300 - i * 9.5; if (z < -535 && z > -585) continue; add(box(0.12, 0.85, 0.12), M.wood, 5.6, 0.42, z, env); } // fence posts right
+  add(box(0.06, 0.1, 865), M.wood, 5.6, 0.68, -112.5, env, { cast: false });
+  add(box(0.06, 0.1, 1323), M.wood, 5.6, 0.68, -1238.5, env, { cast: false });
   const wt = new THREE.Group(); wt.position.set(13, 0, -300); env.add(wt); // water tower
   for (const [lx, lz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) add(box(0.22, 5.4, 0.22), M.beamDark, lx, 2.7, lz, wt);
   add(new THREE.CylinderGeometry(1.7, 1.7, 2.0, 12), M.beam, 0, 6.3, 0, wt);
@@ -194,30 +204,44 @@ const sigLight = (() => {
   lamp.userData.ndSkip = true;
   return lamp;
 })();
-// distant bridge (re-hook visual)
+// Double-track bridge (re-hook visual): the line crosses the river and continues into the distance.
 const bridge = new THREE.Group(); bridge.position.set(0, 0, -560); bridge.rotation.y = Math.PI / 2; env.add(bridge);
 {
-  for (const sx of [-14, 14]) add(tbox(1.6, 9, 1.6, 2), M.stone, sx, 4.5, 0, bridge);
-  add(tbox(34, 0.7, 2.4, 3), M.beam, 0, 9.2, 0, bridge);
-  add(tbox(34, 0.5, 0.3, 3), M.beamDark, 0, 10.3, 1.0, bridge);
-  add(tbox(34, 0.5, 0.3, 3), M.beamDark, 0, 10.3, -1.0, bridge);
-  for (let i = 0; i < 7; i++) add(box(0.35, 2.2, 0.35), M.beamDark, -12 + i * 4, 8.0, 0, bridge);
-  // deck expansion joint: two slabs with a visible clearance + finger plates
+  for (const sx of [-14, 14]) for (const sz of [-3, 3]) add(tbox(1.6, 9, 1.6, 2), M.stone, sx, 4.5, sz, bridge);
+  add(tbox(34, 0.7, 8.6, 3), M.beam, 0, 9.2, 0, bridge);
+  add(tbox(34, 0.5, 0.3, 3), M.beamDark, 0, 10.3, 4.0, bridge);
+  add(tbox(34, 0.5, 0.3, 3), M.beamDark, 0, 10.3, -4.0, bridge);
+  for (let i = 0; i < 7; i++) add(box(0.35, 2.2, 7.6), M.beamDark, -12 + i * 4, 8.0, 0, bridge);
+  // deck expansion joint: two slabs with a visible clearance + finger plates, carrying both tracks
   const slabM = texM(P.stone(4), 4, 1, '#9aa0a4');
-  add(tbox(15.8, 0.35, 3.4, 2), slabM, -8.1, 9.75, 0, bridge);
-  window.__bridgeSlabR = add(tbox(15.8, 0.35, 3.4, 2), slabM, 8.1, 9.75, 0, bridge);
-  for (let i = 0; i < 5; i++) add(box(0.5, 0.08, 0.3), M.iron, -0.05, 9.96, -1.2 + i * 0.6, bridge);
-  for (const off of [-0.38, 0.38]) { add(box(34, 0.16, 0.11), M.iron, 0, 10.05, off, bridge, { cast: false }); add(box(34, 0.05, 0.16), M.iron, 0, 10.15, off, bridge, { cast: false }); }
-  for (let i = 0; i < 17; i++) add(box(0.42, 0.1, 1.7), M.wood, -16 + i * 2, 9.95, 0, bridge, { cast: false });
+  add(tbox(16.7, 0.35, 8.6, 2), slabM, -8.55, 9.75, 0, bridge);
+  window.__bridgeSlabR = add(tbox(16.7, 0.35, 8.6, 2), slabM, 8.55, 9.75, 0, bridge);
+  for (const tz of [-1.7, 1.7]) {
+    for (let i = 0; i < 5; i++) add(box(0.5, 0.08, 0.3), M.iron, -0.05, 9.96, tz - 0.6 + i * 0.3, bridge);
+    for (const off of [-0.38, 0.38]) for (const sx of [-8.55, 8.55]) {
+      add(box(16.7, 0.16, 0.11), M.iron, sx, 10.05, tz + off, bridge, { cast: false });
+      add(box(16.7, 0.05, 0.16), M.iron, sx, 10.15, tz + off, bridge, { cast: false });
+    }
+    for (let i = 0; i < 17; i++) add(box(0.42, 0.1, 1.7), M.wood, -16 + i * 2, 9.95, tz, bridge, { cast: false });
+  }
+}
+// Approach embankments: stepped earthworks carrying the line up to the deck and down the far bank.
+{
+  const embM = texM(P.dirt(7), 2, 10, '#b7a27e');
+  const topY = (z) => (z >= -543 ? 0.24 + (9.95 - 0.24) * ((-430 - z) / 113) : 9.95 - (9.95 - 0.24) * ((-577 - z) / 123));
+  for (let z = -432; z >= -542; z -= 5.65) { const h = Math.max(topY(z) - 0.1, 0.2); add(tbox(10.5, h, 5.8, 4), embM, 0, h / 2 - 0.06, z, env, { cast: false }); }
+  for (let z = -579; z >= -699; z -= 6.15) { const h = Math.max(topY(z) - 0.1, 0.2); add(tbox(10.5, h, 6.3, 4), embM, 0, h / 2 - 0.06, z, env, { cast: false }); }
+  const stripN = add(tbox(8.6, 0.18, 116, 3), texM(P.stone(4), 1, 1, '#d8cdb8'), 0, topY(-486) + 0.02, -486, env, { cast: false }); stripN.rotation.x = Math.atan2(9.71, 113);
+  const stripF = add(tbox(8.6, 0.18, 126, 3), texM(P.stone(4), 1, 1, '#d8cdb8'), 0, topY(-638) + 0.02, -638, env, { cast: false }); stripF.rotation.x = -Math.atan2(9.71, 123);
 }
 
-{ const river = add(new THREE.PlaneGeometry(180, 34), mat('#4fa8bf'), 0, 0.015, -560, env, { cast: false }); river.rotation.x = -Math.PI / 2; add(tbox(180, 0.5, 3, 3), M.stone, 0, 0.25, -542, env, { cast: false }); add(tbox(180, 0.5, 3, 3), M.stone, 0, 0.25, -578, env, { cast: false }); }
+{ const river = add(new THREE.PlaneGeometry(2400, 34), mat('#4fa8bf'), 0, 0.0, -560, env, { cast: false }); river.rotation.x = -Math.PI / 2; add(tbox(2400, 0.5, 3, 3), M.stone, 0, 0.25, -542, env, { cast: false }); add(tbox(2400, 0.5, 3, 3), M.stone, 0, 0.25, -578, env, { cast: false }); }
 // ===== tracks =====
 const railM = mat('#bcc5d1'), railTopM = toon({ color: '#f4f8fd', emissive: '#66727f' }), sleeperM = mat('#9c7550');
 const LX = -1.7, RX = 1.7, GAUGE = 0.38;
 function sleepers(x, parent) {
   const list = [];
-  for (let z = 12; z >= -545; z -= 1.0) {
+  for (let z = 320; z >= -430; z -= 1.0) {
     const s = add(box(1.7, 0.12, 0.42), sleeperM, x, 0.24, z, parent, { cast: false }); list.push(s);
     if (z > -40 || (z < -200 && z > -240) || (z < -370 && z > -410)) for (const off of [-GAUGE, GAUGE]) { // baseplates + bolts near hero zones
       add(box(0.3, 0.04, 0.34), M.iron, x + off, 0.32, z, parent, { cast: false });
@@ -231,10 +255,10 @@ function sleepers(x, parent) {
 const leftSegs = []; // {mesh, z0, len, side:-1 near side grows toward joint}
 {
   sleepers(LX, env);
-  const joints = [-20, -120, -220, -320, -420, -520];
+  const joints = [-20, -120, -220, -320, -420];
   for (const off of [-GAUGE, GAUGE]) {
-    let zTop = 12;
-    for (const j of [...joints, -545]) {
+    let zTop = 320;
+    for (const j of [...joints, -430]) {
       const len = zTop - j - 0.42;
       const m = add(box(0.11, 0.16, len), railM, LX + off, 0.38, j + 0.42 + len / 2, env, { cast: false });
       add(box(0.16, 0.05, len), railTopM, 0, 0.10, 0, m, { cast: false }); // local: rail-top strip on the rail body
@@ -248,13 +272,38 @@ const rightSegs = [];
 {
   const sl = sleepers(RX, env);
   for (const off of [-GAUGE, GAUGE]) {
-    for (let z = 12; z >= -545; z -= 3.0) {
+    for (let z = 320; z >= -430; z -= 3.0) {
       const m = add(box(0.11, 0.16, 3.02), railM, RX + off, 0.38, z - 1.5, env, { cast: false });
       add(box(0.16, 0.05, 3.02), railTopM, 0, 0.10, 0, m, { cast: false }); // local: rail-top strip on the rail body
       rightSegs.push({ m, z0: z - 1.5, off });
     }
   }
   rightSegs.sleepers = sl;
+}
+// Track extensions: approaches climb to the bridge deck and the line continues far beyond it.
+{
+  const sleeperY = (z) => {
+    if (z >= -430) return 0.24;
+    if (z >= -543) return 0.24 + (9.95 - 0.24) * ((-430 - z) / 113);
+    if (z >= -700) return 9.95 - (9.95 - 0.24) * ((-577 - z) / 123);
+    return 0.24;
+  };
+  const slopeRot = (z) => (z >= -430 || z < -700 ? 0 : (z >= -543 ? Math.atan2(9.71, 113) : -Math.atan2(9.71, 123)));
+  for (const tx of [LX, RX]) {
+    for (let z = -431; z >= -542; z -= 1.5) { const s = add(box(1.7, 0.12, 0.42), sleeperM, tx, sleeperY(z), z, env, { cast: false }); s.rotation.x = slopeRot(z); }
+    for (let z = -578; z >= -1900; z -= 2.2) { const s = add(box(1.7, 0.12, 0.42), sleeperM, tx, sleeperY(z), z, env, { cast: false }); s.rotation.x = slopeRot(z); }
+    for (const off of [-GAUGE, GAUGE]) {
+      const railSeg = (z0, z1) => {
+        const len = Math.abs(z1 - z0), zc = (z0 + z1) / 2, yc = sleeperY(zc) + 0.14;
+        const m = add(box(0.11, 0.16, len + 0.05), railM, tx + off, yc, zc, env, { cast: false });
+        m.rotation.x = slopeRot(zc);
+        add(box(0.16, 0.05, len + 0.05), railTopM, 0, 0.10, 0, m, { cast: false });
+      };
+      for (let z = -430; z > -543; z -= 11.3) railSeg(z, Math.max(z - 11.3, -543));
+      for (let z = -577; z > -700; z -= 12.3) railSeg(z, Math.max(z - 12.3, -700));
+      for (let z = -700; z > -1900; z -= 100) railSeg(z, Math.max(z - 100, -1900));
+    }
+  }
 }
 const buckleOff = (z, amt) => amt * 0.95 * Math.exp(-((z + 390) ** 2) / 180) * Math.sin((z + 390) * 0.16);
 // hero joint ring + push arrows + sun-kink label
@@ -405,7 +454,7 @@ class Card {
 const cards = []; const getCard = (i) => cards[i] || (cards[i] = new Card());
 
 // ---------- render targets & post ----------
-const rtColor = new THREE.WebGLRenderTarget(W, H, { samples: 0, type: THREE.HalfFloatType });
+const rtColor = new THREE.WebGLRenderTarget(W, H, { samples: 4, type: THREE.HalfFloatType });
 const rtNd = new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
 const rtInk = new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType });
 const fsCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), fsGeo = new THREE.PlaneGeometry(2, 2);
@@ -426,7 +475,7 @@ const inkScene = fs(new THREE.ShaderMaterial({ uniforms: inkU, vertexShader: `va
       e = max(e, smoothstep(.006, .02, (ds - d)/d));                           // depth jump, near side only
       if (!card && abs(ds-d)/d < .06) e = max(e, smoothstep(.88, .72, dot(n, ns)) * .9); // crease
     }
-    return e * (1. - smoothstep(140., 520., d)*.8);
+    return e * (1. - smoothstep(28., 85., d)); // ink fades early with distance: far track/ground never merges into a dark band
   }
   void main(){
     vec3 c = texture2D(col, vUv).rgb;
@@ -469,8 +518,10 @@ function placeSun(L, focus) {
   // sun direction from azimuth/elevation in world space
   const az = rx(L.az), el = rx(L.el); tmpV.set(Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az));
   skyU.sunDir.value.copy(tmpV);
-  sun.position.copy(focus).addScaledVector(tmpV, 80); sun.target.position.copy(focus);
-  const ext = L.shadowExt || 30, sc = sun.shadow.camera; sc.left = -ext; sc.right = ext; sc.top = ext; sc.bottom = -ext; sc.near = 1; sc.far = 200; sc.updateProjectionMatrix();
+  // Snap the shadow focus to a coarse world grid so shadows never swim/shimmer as the camera travels.
+  const snapped = new THREE.Vector3(Math.round(focus.x / 16) * 16, 0, Math.round(focus.z / 16) * 16);
+  sun.position.copy(snapped).addScaledVector(tmpV, 420); sun.target.position.copy(snapped);
+  const ext = L.shadowExt || 500, sc = sun.shadow.camera; sc.left = -ext; sc.right = ext; sc.top = ext; sc.bottom = -ext; sc.near = 1; sc.far = 1100; sc.updateProjectionMatrix();
 }
 
 function drawActors(list, cam) {

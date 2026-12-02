@@ -16,8 +16,8 @@ const keys = (K, f) => {
 };
 
 export const LIGHTS = {
-  day: { az: 130, el: 42, sky: '#cfe8ff', ground: '#84b25c', hemi: 1.15, sun: '#fff6e0', sunI: 3.5, fog: '#d8ecfa', fogNear: 55, fogFar: 950, skyTop: '#3d8be0', skyHor: '#eaf6ff', sat: 1.3, waterDeep: '#1f5f7a', waterShal: '#4fa8bf', glint: '#e9f6ff', vig: 0.08, lift: '#161310', shadowExt: 30 },
-  hot: { az: 95, el: 62, sky: '#ffe9c4', ground: '#b89f58', hemi: 1.2, sun: '#ffe9b0', sunI: 3.9, fog: '#f7e3ba', fogNear: 55, fogFar: 950, skyTop: '#4a97e6', skyHor: '#fff3d6', sat: 1.34, waterDeep: '#1f5f7a', waterShal: '#4fa8bf', glint: '#e9f6ff', vig: 0.08, lift: '#161310', shadowExt: 30 },
+  day: { az: 130, el: 42, sky: '#cfe8ff', ground: '#84b25c', hemi: 1.15, sun: '#fff6e0', sunI: 3.5, fog: '#e6f3e8', fogNear: 70, fogFar: 620, skyTop: '#3d8be0', skyHor: '#eef7ff', sat: 1.3, waterDeep: '#1f5f7a', waterShal: '#4fa8bf', glint: '#e9f6ff', vig: 0.08, lift: '#161310', shadowExt: 500 },
+  hot: { az: 95, el: 62, sky: '#ffe9c4', ground: '#b89f58', hemi: 1.2, sun: '#ffe9b0', sunI: 3.9, fog: '#f3ecd4', fogNear: 70, fogFar: 620, skyTop: '#4a97e6', skyHor: '#fff6dd', sat: 1.34, waterDeep: '#1f5f7a', waterShal: '#4fa8bf', glint: '#e9f6ff', vig: 0.08, lift: '#161310', shadowExt: 500 },
 };
 const hexLerp = (a, b, t) => {
   const pa = [1, 3, 5].map((i) => parseInt(a.slice(i, i + 2), 16)), pb = [1, 3, 5].map((i) => parseInt(b.slice(i, i + 2), 16));
@@ -48,8 +48,8 @@ const CAMK = [
   { f: 880, pos: [5.2, 2.8, -340], look: [1.7, 0.5, -390], fov: 40 },
   { f: 960, pos: [4.8, 2.4, -344], look: [1.7, 0.5, -392], fov: 40 },
   { f: 1085, pos: [4.6, 2.8, -342], look: [1.7, 0.6, -392], fov: 41 },
-  { f: 1150, pos: [0, 17, -468], look: [0, 6, -560], fov: 50 },
-  { f: 1232, pos: [2.4, 12.0, -546], look: [0, 10.0, -561], fov: 47 },
+  { f: 1150, pos: [0, 18, -455], look: [0, 7, -575], fov: 50 },
+  { f: 1232, pos: [3.2, 13.2, -532], look: [0, 9.7, -580], fov: 47 },
 ];
 const travelPulse = (f) => {
   for (const [a, b] of [[460, 560], [785, 880], [1085, 1150]]) if (f >= a && f <= b) return Math.sin(Math.PI * (f - a) / (b - a));
@@ -63,10 +63,8 @@ export const camAt = (f) => {
     const t = smooth((f - CAMK[i].f) / (CAMK[i + 1].f - CAMK[i].f)), a = CAMK[i], b = CAMK[i + 1];
     c = { pos: lerp3(a.pos, b.pos, t), look: lerp3(a.look, b.look, t), fov: lerp(a.fov, b.fov, t) };
   }
-  const env = ramp(f, 8, 38);
-  c.pos[0] += env * 0.02 * Math.sin(f * 0.09);
-  c.pos[1] += env * 0.012 * Math.sin(f * 0.07 + 1.7);
-  c.roll = env * (0.2 * Math.sin(f * 0.05) - 2.0 * travelPulse(f));
+  // Steady travelling camera only: no micro-jitter, no roll pulse (ground must read rock-stable).
+  c.roll = 0;
   c.flash = 0; c.shadowAt = [...c.look];
   return c;
 };
