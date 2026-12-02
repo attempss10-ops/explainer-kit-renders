@@ -2543,6 +2543,7 @@ export const modernFront = (p, key, opts = {}) => {
       case "ask": return { pts: [s, [X(26), s[1] + 0.2 * HH], [X(76), s[1] + 0.26 * HH]], front: false, palm: true };
       case "suit": return { pts: [s, [X(10), s[1] + 0.44 * HH], [tcx + side * 0.16 * T.a, torsoBot - 0.16 * HH]], front: true };
       case "table": return { pts: [s, [X(12), s[1] + 0.4 * HH], [tcx + side * 0.62 * T.a, torsoBot - 0.13 * HH]], front: true };
+      case "hide": return { pts: [s, s, s], front: false, hide: true };
       default: { const asw = walk * Math.sin(phase * Math.PI * 2 + (side > 0 ? 0 : Math.PI)); return { pts: [s, [X(4) + asw * 8 * u, s[1] + 0.48 * HH], [X(3) + asw * 13 * u, chin + 1.04 * HH - Math.abs(asw) * 4 * u]], front: false }; }
     }
   };
@@ -2550,6 +2551,7 @@ export const modernFront = (p, key, opts = {}) => {
   const offs = [opts.hL || [0, 0], opts.hR || [0, 0]];
   arms.forEach((a, i) => { const [dx, dy] = offs[i]; a.pts[2] = [a.pts[2][0] + dx, a.pts[2][1] + dy]; a.pts[1] = [a.pts[1][0] + dx * 0.4, a.pts[1][1] + dy * 0.4]; });
   const drawArm = (a) => {
+    if (a.hide) return;
     p.stroke(curve(a.pts[0], a.pts[1], a.pts[2]), 5.6 * u, armCol);
     const [hx, hy] = a.pts[2];
     if (a.palm) { p.ell(hx, hy, 6.5 * u, 8.5 * u, skin, 2 * u); p.stroke([[hx - 4 * u, hy - 8 * u], [hx - 4 * u, hy - 13 * u]], 2 * u); p.stroke([[hx, hy - 8.5 * u], [hx, hy - 14 * u]], 2 * u); p.stroke([[hx + 4 * u, hy - 8 * u], [hx + 4 * u, hy - 13 * u]], 2 * u); }

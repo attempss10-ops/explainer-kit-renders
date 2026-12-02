@@ -115,6 +115,23 @@ const pOffL = (f) => {
   return [0, dy];
 };
 
+// ---- fix pass (2026-12-02): scoped protagonist offsets + overlay-hand tracks ----
+// Offsets ramp inside their fix ranges only, so boundary frames render unchanged.
+const seg = (f, a, b, c, d) => smooth(ramp(f, a, b)) * (1 - smooth(ramp(f, c, d)));
+const pFixOff = (f) => {
+  const suit = seg(f, 1030, 1040, 1072, 1082); // step back-left: feet plant behind the suitcase
+  const aside = seg(f, 1108, 1119, 1170, 1180); // step aside: box lift unoccluded
+  return [-0.38 * suit + 0.9 * aside, -0.5 * suit];
+};
+const boxAt = (f) => {
+  if (f < 59) { const h = handWorld(f, track(S_POS, f), 'carry', 1, sOff(f)); return [h[0] - 0.09, h[1] + 0.11, h[2]]; }
+  if (f < 1119) return [0.28, 0.86, -1.75];
+  if (f < 1343) { const h = handWorld(f, track(S_POS, f), 'carry', 1, sOff(f)); return [h[0] - 0.09, h[1] + 0.11, h[2]]; }
+  return [64.28, 0.86, -1.75];
+};
+const liftAt = (f) => smooth(ramp(f, 1044, 1052)) * 0.12 * (1 - smooth(ramp(f, 1056, 1064)));
+const dropAt = (f) => (f >= 1028 ? 0.3 * (1 - smooth(ramp(f, 1028, 1033))) : 0);
+
 // ---------- world state (props, mechanisms) ----------
 export const worldAt = (f) => {
   const W = {};
@@ -153,6 +170,51 @@ export const worldAt = (f) => {
   W.distLight = f >= 973 ? 0 : (f >= 386 && f <= 399 ? 0.55 : 1);
   W.lamp = lightFor(null, f).lamp;
   W.sunZ = camAt(f).look[2] - 160;
+  // ---- fix pass: overlay acting hands (skill__2 §11.1) ----
+  const pFo = pFixOff(f), pF = [pPos[0] + pFo[0], pPos[1] + pFo[1]];
+  W.ov = { press: null, suitR: null, suitL: null, boxR: null, boxL: null };
+  if (f >= 933 && f <= 996) {
+    const dome = [0.28, 1.045, -1.72], hover = [0.31, 1.2, -1.72], start = [0.36, 1.14, -1.7], tableEnd = [0.5, 0.82, -1.6];
+    let tip;
+    if (f < 939) tip = lerp3(start, hover, smooth(ramp(f, 933, 939)));
+    else if (f < 972) tip = lerp3(hover, dome, smooth(ramp(f, 939, 972)));
+    else if (f <= 976) tip = dome;
+    else if (f < 984) tip = lerp3(dome, hover, smooth(ramp(f, 976, 984)));
+    else tip = lerp3(hover, tableEnd, smooth(ramp(f, 984, 996)));
+    W.ov.press = { tip, elbow: [0.58, 1.13, -1.66], shoulder: [pF[0] + 0.21, 1.3, pF[1] + 0.08], patch: (f >= 972 && f <= 980) ? dome : null, kind: 'press' };
+  }
+  if (f >= 1030 && f <= 1082) {
+    const syLag = 0.15 + dropAt(f - 1) + liftAt(f - 1);
+    const handle = [2.2, syLag + 0.19, 1.29];
+    const la = -W.lid * 1.9, ey = 0.1 * Math.cos(la) - 0.4 * Math.sin(la), ez = 0.1 * Math.sin(la) + 0.4 * Math.cos(la);
+    const lidEdge = [2.2, syLag + 0.13 + ey, 0.85 + ez];
+    const startR = [2.1, 0.74, 0.62], hangR = [2.06, 0.62, 0.55];
+    let tipR;
+    if (f < 1040) tipR = lerp3(startR, handle, smooth(ramp(f, 1035, 1040)));
+    else if (f < 1048) tipR = handle;
+    else if (f <= 1062) tipR = lerp3(handle, lidEdge, W.lid);
+    else if (f < 1070) tipR = lerp3(lidEdge, hangR, smooth(ramp(f, 1062, 1070)));
+    else tipR = hangR;
+    const cradle = [1.96, syLag + 0.07, 1.26], startL = [1.74, 0.72, 0.6], hangL = [1.72, 0.6, 0.53];
+    let tipL;
+    if (f < 1043) tipL = lerp3(startL, cradle, smooth(ramp(f, 1038, 1043)));
+    else if (f <= 1062) tipL = cradle;
+    else if (f < 1070) tipL = lerp3(cradle, hangL, smooth(ramp(f, 1062, 1070)));
+    else tipL = hangL;
+    W.ov.suitR = { tip: tipR, elbow: [2.3, 0.86, 0.95], shoulder: [pF[0] + 0.19, 1.26, pF[1] + 0.08], patch: (f >= 1040 && f <= 1062) ? handle : null, kind: 'wrap' };
+    W.ov.suitL = { tip: tipL, elbow: [1.7, 0.84, 0.95], shoulder: [pF[0] - 0.19, 1.26, pF[1] + 0.08], patch: (f >= 1043 && f <= 1062) ? cradle : null, kind: 'cradle' };
+  }
+  if (f >= 1113 && f <= 1180) {
+    const lb = boxAt(f - 1);
+    const tR = [lb[0] + 0.15, lb[1] - 0.13, lb[2] + 0.17], tL = [lb[0] - 0.15, lb[1] - 0.13, lb[2] + 0.17];
+    const sR = [sPos[0] + 0.3, 0.8, sPos[1] + 0.12], sL = [sPos[0] - 0.3, 0.8, sPos[1] + 0.12];
+    const cR = [sPos[0] + 0.22, 0.98, sPos[1] + 0.12], cL = [sPos[0] - 0.22, 0.98, sPos[1] + 0.12];
+    let tipR = f < 1119 ? lerp3(sR, tR, smooth(ramp(f, 1113, 1119))) : tR;
+    let tipL = f < 1121 ? lerp3(sL, tL, smooth(ramp(f, 1115, 1121))) : tL;
+    if (f >= 1170) { const k = smooth(ramp(f, 1170, 1180)); tipR = lerp3(tipR, cR, k); tipL = lerp3(tipL, cL, k); }
+    W.ov.boxR = { tip: tipR, elbow: [sPos[0] + 0.42, 1.02, sPos[1] + 0.05], shoulder: [sPos[0] + 0.2, 1.3, sPos[1] + 0.08], patch: (f >= 1119 && f <= 1170) ? tR : null, kind: 'palm' };
+    W.ov.boxL = { tip: tipL, elbow: [sPos[0] - 0.42, 1.02, sPos[1] + 0.05], shoulder: [sPos[0] - 0.2, 1.3, sPos[1] + 0.08], patch: (f >= 1121 && f <= 1170) ? tL : null, kind: 'palm' };
+  }
   return W;
 };
 
@@ -167,7 +229,8 @@ const CS = 1.0;
 
 export const actorsAt = (f, T) => {
   const out = [];
-  const pPos = track(P_POS, f), sPos = track(S_POS, f), lPos = track(L_POS, f), bPos = track(B_POS, f), dPos = track(D_POS, f);
+  const pTr = track(P_POS, f), pFo = pFixOff(f);
+  const pPos = [pTr[0] + pFo[0], pTr[1] + pFo[1]], sPos = track(S_POS, f), lPos = track(L_POS, f), bPos = track(B_POS, f), dPos = track(D_POS, f);
   const pWalk = moving(P_POS, f), sWalk = moving(S_POS, f), lWalk = moving(L_POS, f);
   // ---- protagonist ----
   let P = { expr: 'curious', look: 0.6, facing: 1, headTilt: 4, L: 'hang', R: 'hang' };
@@ -192,6 +255,8 @@ export const actorsAt = (f, T) => {
   else if (f < 1155) P = { expr: 'worried', look: 0.6, facing: 1, headTilt: 4 };
   else if (f < 1252) P = { expr: 'curious', look: 0.6, facing: 1, headTilt: 6, R: 'ask' };
   else P = { expr: 'worried', look: 0.5, facing: 1, headTilt: 5 };
+  if (f >= 933 && f <= 996) P.R = 'hide';
+  if (f >= 1030 && f <= 1082) { P.L = 'hide'; P.R = 'hide'; }
   out.push(R(T, 'hero', { seed: 5, L: 'hang', R: 'hang', facing: 0, blink: blinkAt(f, 5, [672, 735]), bob: bob(f), walk: pWalk, phase: f / 18, hR: pOffR(f), hL: pOffL(f), ...P }, pPos, { s: CS }));
   // ---- stranger ----
   let S = { expr: 'smug', look: -0.5, facing: -1, headTilt: 3, L: 'carry', R: 'carry' };
@@ -206,6 +271,7 @@ export const actorsAt = (f, T) => {
   else if (f < 1285) S = { expr: 'smug', look: -0.6, facing: -1, headTilt: 6, L: 'carry', R: 'carry' };
   else if (f < 1348) S = { expr: 'attentive', look: 0.4, facing: 1, headTilt: 4, L: 'carry', R: 'carry', stoop: 0.15 };
   else S = { expr: 'smug', look: -0.5, facing: -1, headTilt: 4, R: 'point' };
+  if (f >= 1113 && f <= 1180) { S.L = 'hide'; S.R = 'hide'; }
   if (f < 640 || f >= 1000) out.push(R(T, 'stranger', { seed: 9, L: 'hang', R: 'hang', facing: 0, blink: blinkAt(f, 9), bob: bob(f + 7), walk: sWalk, phase: f / 18 + 0.4, hR: sOff(f), hL: sOff(f), ...S }, sPos, { s: CS }));
   // ---- landlord (rent beat only) ----
   if (f >= 590 && f < 670) out.push(R(T, 'landlord', { seed: 13, expr: f >= 617 ? 'stern' : 'attentive', look: -0.5, facing: -1, headTilt: 4, L: f < 612 ? 'pinch' : 'hang', R: 'hang', blink: blinkAt(f, 13), bob: bob(f + 3), walk: lWalk, phase: f / 18 }, lPos, { s: CS * 0.97 }));

@@ -166,7 +166,7 @@ function buildRoom(cx) {
   // front wall stub with door opening (x 1.7..2.7)
   add(tbox(1.9, 3.2, 0.2, 3), M.plaster, 2.75, 1.6, 0.1, g);
   add(tbox(0.5, 3.2, 0.2, 3), M.plaster, -3.35, 1.6, 0.1, g);
-  add(tbox(1.1, 1.1, 0.2, 3), M.plaster, 2.2, 2.65, 0.1, g);
+  const topStub = add(tbox(1.1, 1.1, 0.2, 3), M.plaster, 2.2, 2.65, 0.1, g);
   const r1 = add(box(8.2, 0.18, 3.4), M.roof, 0, 4.25, -1.7, g); r1.rotation.x = 0.42;
   const r2 = add(box(8.2, 0.18, 3.4), M.roof, 0, 3.9, -4.2, g); r2.rotation.x = -0.42;
   // table + chairs
@@ -190,7 +190,7 @@ function buildRoom(cx) {
   // porch + path
   add(box(2.6, 0.15, 1.7), mat('#c9c4b8'), 2.2, 0.075, 0.95, g, { cast: false });
   add(box(1.2, 0.06, 3.2), mat('#d8d2c2'), 2.2, 0.03, 3.2, g, { cast: false });
-  return { g, shade };
+  return { g, shade, topStub };
 }
 const roomA = buildRoom(0), roomB = buildRoom(64);
 // wall clock (House A back wall)
@@ -207,7 +207,7 @@ const lampLightB = new THREE.PointLight('#ffb36b', 0, 9, 1.6); lampLightB.positi
 const doorG = new THREE.Group(); doorG.position.set(1.72, 0, 0.1); world.add(doorG);
 add(box(0.95, 2.05, 0.07), M.door, 0.48, 1.03, 0, doorG);
 add(box(0.7, 0.8, 0.03), mat('#6e4a2e'), 0.48, 1.5, 0.05, doorG);
-add(box(0.16, 0.04, 0.04), mat('#c9c9d2'), 0.82, 1.0, 0.08, doorG);
+const doorLever = add(box(0.16, 0.04, 0.04), mat('#c9c9d2'), 0.82, 1.0, 0.08, doorG);
 
 // distant house (x=42): front wall with a real window opening, lit backdrop, silhouette inside
 {
@@ -271,6 +271,40 @@ for (let i = 0; i < 6; i++) {
 const dustPuffs = []; for (let i = 0; i < 5; i++) { const p = puff('#d8cbb2'); p.userData.seed = i / 5; dustPuffs.push(p); }
 const motes = []; for (let i = 0; i < 6; i++) { const p = puff('#ffe9b8'); p.userData.seed = i / 6; motes.push(p); }
 
+// ---- fix pass: overlay acting hands in front of props (skill__2 §11.1) ----
+const ovSkin = new THREE.MeshBasicMaterial({ color: '#f6c99b' });
+const ovPatchMat = new THREE.MeshBasicMaterial({ map: P.tex(P.radial('10,8,20', 0.6)), transparent: true, depthWrite: false });
+const UP = new THREE.Vector3(0, 1, 0), _d = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3();
+function ovCyl(mat) { const m = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 10), mat); m.renderOrder = 6; m.castShadow = false; world.add(m); return m; }
+function ovSph(mat) { const m = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 10), mat); m.renderOrder = 6; m.castShadow = false; world.add(m); return m; }
+function makeOvHand(armCol) {
+  const arm = new THREE.MeshBasicMaterial({ color: armCol });
+  const patch = new THREE.Mesh(new THREE.CircleGeometry(0.06, 20), ovPatchMat); patch.renderOrder = 5; world.add(patch);
+  return { upper: ovCyl(arm), fore: ovCyl(arm), hand: ovSph(ovSkin), f1: ovCyl(ovSkin), f2: ovCyl(ovSkin), palm: ovSph(ovSkin), patch };
+}
+const ovPress = makeOvHand('#232a4a'), ovSuitR = makeOvHand('#232a4a'), ovSuitL = makeOvHand('#232a4a'), ovBoxR = makeOvHand('#39415c'), ovBoxL = makeOvHand('#39415c');
+function setSeg(m, a, b, r) {
+  _a.set(a[0], a[1], a[2]); _b.set(b[0], b[1], b[2]); _d.subVectors(_b, _a);
+  const len = Math.max(_d.length(), 0.001);
+  m.position.copy(_a).addScaledVector(_d, 0.5); m.scale.set(r, len, r);
+  m.quaternion.setFromUnitVectors(UP, _d.normalize()); m.visible = true;
+}
+function updateOv(H, o) {
+  if (!o) { Object.values(H).forEach((m) => { m.visible = false; }); return; }
+  const tip = o.tip, wrist = [tip[0], tip[1] + 0.06, tip[2] + 0.005];
+  setSeg(H.upper, o.shoulder, o.elbow, 0.043);
+  setSeg(H.fore, o.elbow, wrist, 0.037);
+  H.hand.position.set(wrist[0], wrist[1], wrist[2]); H.hand.scale.set(0.046, 0.052, 0.046); H.hand.visible = true;
+  H.f1.visible = H.f2.visible = H.palm.visible = false;
+  if (o.kind === 'press') setSeg(H.f1, [tip[0], tip[1] + 0.045, tip[2]], tip, 0.015);
+  else if (o.kind === 'wrap') {
+    setSeg(H.f1, [tip[0] - 0.075, tip[1] + 0.012, tip[2] + 0.012], [tip[0] + 0.075, tip[1] + 0.012, tip[2] + 0.012], 0.016);
+    setSeg(H.f2, [tip[0] + 0.05, tip[1] + 0.01, tip[2] + 0.035], [tip[0] + 0.05, tip[1] - 0.055, tip[2] + 0.035], 0.014);
+  } else { H.palm.position.set(tip[0], tip[1], tip[2]); H.palm.scale.set(0.075, 0.028, 0.065); H.palm.visible = true; }
+  if (o.patch) { H.patch.position.set(o.patch[0], o.patch[1], o.patch[2] + 0.012); H.patch.quaternion.copy(camera.quaternion); H.patch.visible = true; }
+  else H.patch.visible = false;
+}
+
 function worldState(S, f) {
   boxG.position.set(S.box[0], S.box[1], S.box[2]);
   boxPatch.position.set(S.box[0], (S.boxHeld ? S.box[1] - 0.13 : 0.76), S.box[2]);
@@ -312,6 +346,16 @@ function worldState(S, f) {
     p.material.opacity = (S.lamp || 0) * 0.5; p.visible = p.material.opacity > 0.03;
   });
   trees.forEach((t, i) => { t.userData.crown.rotation.z = Math.sin(f * 0.04 + i * 1.3) * 0.03; });
+  // fix pass: doorstep-wall artifact = z-fighting coplanar faces (door lever front
+  // vs stub front; top stub front vs main stub front). Recess both, scoped to the block.
+  const fixGeo = f >= 1023 && f <= 1180;
+  doorLever.position.z = fixGeo ? 0.05 : 0.08;
+  roomA.topStub.position.z = fixGeo ? 0.09 : 0.1;
+  updateOv(ovPress, S.ov && S.ov.press);
+  updateOv(ovSuitR, S.ov && S.ov.suitR);
+  updateOv(ovSuitL, S.ov && S.ov.suitL);
+  updateOv(ovBoxR, S.ov && S.ov.boxR);
+  updateOv(ovBoxL, S.ov && S.ov.boxL);
   clouds.forEach((c, i) => { c.position.x = c.userData.x0 + Math.sin(f * 0.002 + i) * 18; });
   waterU.t.value = f / 30;
 }
