@@ -112,46 +112,13 @@ const labelPlane = (w, h) => {
 };
 
 
-// ===== environment: one long nuclear-plant route (own builds) =====
+// ===== environment: clustered real PWR site (own builds, per REFERENCE_RESEARCH.md) =====
 const env = new THREE.Group(); world.add(env);
-const steelM = mat('#9fb2c4'), steelD = mat('#7e8b97'), concreteM = texM(P.stone(4), 2, 2, '#cfd4d8');
-const orangeM = mat('#e07b39'), bluePipeM = mat('#3a7bd5'), greyPipeM = mat('#8d97a1');
-const waterMat = new THREE.MeshBasicMaterial({ color: '#3f9fd8', transparent: true, opacity: 0.55, depthWrite: false });
+const steelM = mat('#aebfcf'), steelD = mat('#7e8b97'), vesselM = mat('#93a7ba'), concreteM = mat('#d3d8dc');
+const roofM = mat('#7d8b96');
+const orangeM = mat('#e07b39'), bluePipeM = mat('#3a7bd5'), greyPipeM = mat('#8d97a1'), hallM = mat('#c7d2da');
+const waterMat = new THREE.MeshBasicMaterial({ color: '#3f9fd8', transparent: true, opacity: 0.5, depthWrite: false });
 waterMat.userData = {};
-{
-  const g = add(new THREE.PlaneGeometry(6000, 6000), texM(P.grass(6), 600, 600), 0, -0.02, -600, env, { cast: false }); g.rotation.x = -Math.PI / 2;
-  add(tbox(6.4, 0.18, 780, 3), texM(P.dirt(7), 2, 90), 0, 0.07, -350, env, { cast: false }); // service road along the route
-  for (const [x, z, s] of [[-46, -200, 18], [44, -260, 20], [-44, -520, 16], [46, -640, 18]]) { const h = add(new THREE.SphereGeometry(s, 16, 10), M.hillFar, x, -s * 0.62, z, env, { cast: false }); h.scale.y = 0.5; }
-}
-const trees = [];
-for (let i = 0; i < 30; i++) {
-  const side = i % 2 ? 1 : -1, t = new THREE.Group();
-  t.position.set(side * (11 + (i % 3) * 3.2), 0, -6 - i * 25);
-  add(new THREE.CylinderGeometry(0.14, 0.2, 1.6, 7), M.trunk, 0, 0.8, 0, t);
-  const s = 0.9 + (i % 4) * 0.18;
-  const c = add(new THREE.SphereGeometry(1.35 * s, 12, 8), M.pine, 0, 2.7 * s, 0, t); c.scale.y = 0.9; t.userData.crown = c;
-  env.add(t); trees.push(t);
-}
-{ // scattered rocks, tufts, bushes, lamps along the route
-  const rr = P.rng(777);
-  const stoneM2 = mat('#918c81'), tuftM = mat('#4e7d2e'), tuftM2 = mat('#6da344');
-  for (let i = 0; i < 260; i++) {
-    const side = rr() > 0.5 ? 1 : -1;
-    const t = add(new THREE.ConeGeometry(0.16 + rr() * 0.14, 0.4 + rr() * 0.35, 6), rr() > 0.5 ? tuftM : tuftM2, side * (4.4 + rr() * 9), 0.18, 8 - rr() * 750, env, { cast: false });
-    t.rotation.z = (rr() - 0.5) * 0.3;
-  }
-  for (let i = 0; i < 60; i++) {
-    const side = rr() > 0.5 ? 1 : -1, s = 0.25 + rr() * 0.7;
-    const rk = add(new THREE.DodecahedronGeometry(s, 0), stoneM2, side * (5.5 + rr() * 14), s * 0.4, 6 - rr() * 750, env);
-    rk.rotation.set(rr() * 3, rr() * 3, 0); rk.scale.y = 0.65;
-  }
-  for (let i = 0; i < 26; i++) { // route lamps
-    const side = i % 2 ? 1 : -1, p = new THREE.Group(); p.position.set(side * 3.6, 0, -2 - i * 29); env.add(p);
-    add(new THREE.CylinderGeometry(0.06, 0.08, 2.6, 7), steelD, 0, 1.3, 0, p);
-    const lamp = add(new THREE.SphereGeometry(0.14, 10, 8), new THREE.MeshBasicMaterial({ color: '#ffe9a8' }), 0, 2.65, 0, p, { cast: false });
-    lamp.userData.ndSkip = true;
-  }
-}
 const pipe = (x1, y1, z1, x2, y2, z2, r, m, parent = env) => {
   const a = new THREE.Vector3(x1, y1, z1), b = new THREE.Vector3(x2, y2, z2);
   const len = a.distanceTo(b);
@@ -175,209 +142,200 @@ const clouds = [];
     m.userData.ndSkip = true; m.userData.x0 = m.position.x; m.renderOrder = -1; scene.add(m); clouds.push(m);
   } }
 
-// ===== station 1: reactor (z -20) — fuel pellets + rods in water =====
-const bubbles = [];
-let coreGlow, pelletHero;
+// --- site ground, pads, roads (clustered plant, not a station road) ---
 {
-  const g = new THREE.Group(); g.position.set(0, 0, -20); env.add(g);
-  add(tbox(7.5, 0.35, 7.5, 2), concreteM, 0, 0.17, 0, g, { cast: false });
-  const shell = add(new THREE.CylinderGeometry(2.3, 2.3, 3.6, 28, 1, true, Math.PI * 0.28, Math.PI * 1.55), steelM, 0, 2.1, 0, g);
-  shell.material = steelM;
-  add(new THREE.CylinderGeometry(2.35, 2.35, 0.3, 28), steelD, 0, 4.05, 0, g);
-  add(new THREE.CylinderGeometry(2.35, 2.45, 0.35, 28), steelD, 0, 0.5, 0, g);
-  const wtr = add(box(3.4, 2.7, 3.4), waterMat, 0, 2.0, 0, g, { cast: false }); wtr.userData.ndSkip = true;
-  const rodM = mat('#5b6672');
-  for (let ix = -2; ix <= 2; ix++) for (let iz = -2; iz <= 2; iz++) add(new THREE.CylinderGeometry(0.09, 0.09, 2.5, 8), rodM, ix * 0.55, 1.95, iz * 0.55, g, { cast: false });
-  coreGlow = add(box(2.6, 2.2, 2.6), new THREE.MeshBasicMaterial({ color: '#ff9a3c', transparent: true, opacity: 0, depthWrite: false }), 0, 1.95, 0, g, { cast: false });
-  coreGlow.userData.ndSkip = true;
-  for (let i = 0; i < 14; i++) { const b = puff('#dff4ff'); b.userData.seed = i / 14; bubbles.push(b); }
-  // hero pellet stack on a pedestal in front
-  add(tbox(0.9, 0.8, 0.9, 1), concreteM, -2.9, 0.4, 7.5, g);
-  pelletHero = new THREE.Group(); pelletHero.position.set(-2.9, 0.8, 7.5); g.add(pelletHero);
-  for (let i = 0; i < 4; i++) add(new THREE.CylinderGeometry(0.22, 0.22, 0.24, 14), mat('#6b7684'), 0, 0.14 + i * 0.26, 0, pelletHero);
-  pipe(1.8, 1.2, 0, 1.8, 1.2, -98, 0.22, orangeM, g); // primary pipe toward steam generator
-  pipe(1.8, 1.2, -98, 0.8, 1.6, -100, 0.22, orangeM, g);
+  const g = add(new THREE.PlaneGeometry(6000, 6000), texM(P.grass(6), 140, 140), 0, -0.05, 0, env, { cast: false }); g.rotation.x = -Math.PI / 2;
+  add(tbox(96, 0.3, 84, 4), mat('#c9cdd1'), 2, 0.1, -4, env, { cast: false }); // plant slab
+  add(tbox(70, 0.16, 5, 3), texM(P.dirt(7), 10, 1), 2, 0.28, 24, env, { cast: false }); // south service road
+  add(tbox(5, 0.16, 60, 3), texM(P.dirt(7), 1, 10), -34, 0.28, -6, env, { cast: false });
+  for (const [x, z, s] of [[-70, -80, 26], [65, -90, 30], [-85, 30, 22], [80, 40, 24]]) { const h = add(new THREE.SphereGeometry(s, 16, 10), M.hillFar, x, -s * 0.6, z, env, { cast: false }); h.scale.y = 0.42; }
+  const river = add(new THREE.PlaneGeometry(26, 260), mat('#4fa8bf'), -58, 0.02, -10, env, { cast: false }); river.rotation.x = -Math.PI / 2;
+  add(tbox(4, 1.2, 10, 2), concreteM, -46, 0.6, -20, env); // intake pumphouse
+  pipe(-46, 0.7, -20, -30, 0.7, -30, 0.35, greyPipeM);
 }
-const flowDots = [];
-for (let i = 0; i < 5; i++) { const d = puff('#ffb46c'); d.userData.seed = i / 5; flowDots.push(d); }
+const trees = [];
+{ const rr = P.rng(424);
+  for (let i = 0; i < 42; i++) {
+    const a = rr() * Math.PI * 2, d = 52 + rr() * 55, x = Math.cos(a) * d, z = Math.sin(a) * d - 6;
+    if (x < -42 && x > -74) continue;
+    const t = new THREE.Group(); t.position.set(x, 0, z);
+    add(new THREE.CylinderGeometry(0.18, 0.26, 2.2, 7), M.trunk, 0, 1.1, 0, t);
+    const s = 1.1 + rr() * 0.9; const c = add(new THREE.SphereGeometry(1.8 * s, 12, 8), M.pine, 0, 3.4 * s, 0, t); c.scale.y = 0.9; t.userData.crown = c;
+    env.add(t); trees.push(t);
+  }
+  for (let i = 0; i < 18; i++) { const p = new THREE.Group(); p.position.set(-40 + i * 5.2, 0, 27.5); env.add(p); add(new THREE.CylinderGeometry(0.07, 0.09, 3.2, 7), steelD, 0, 1.6, 0, p); const lamp = add(new THREE.SphereGeometry(0.16, 10, 8), new THREE.MeshBasicMaterial({ color: '#ffe9a8' }), 0, 3.25, 0, p, { cast: false }); lamp.userData.ndSkip = true; }
+}
 
-// ===== station 2: steam generator (z -120) + question icons =====
-const sgPuffs = [];
+// ===== containment (center): cylinder + hemispherical dome, SE cutaway =====
+const bubbles = []; let coreGlow, rodGroup, beacon;
+const flowDots = []; const sgPuffs = [];
 let iconFire, iconSteam, iconMagnet;
 {
-  const g = new THREE.Group(); g.position.set(0, 0, -120); env.add(g);
-  add(tbox(7.5, 0.35, 7.5, 2), concreteM, 0, 0.17, 0, g, { cast: false });
-  add(new THREE.CylinderGeometry(1.7, 1.7, 4.6, 24, 1, true, Math.PI * 0.28, Math.PI * 1.55), steelM, 0, 2.6, 0, g);
-  add(new THREE.CylinderGeometry(1.75, 1.75, 0.3, 24), steelD, 0, 5.05, 0, g);
-  add(new THREE.CylinderGeometry(1.75, 1.85, 0.35, 24), steelD, 0, 0.5, 0, g);
-  for (let i = 0; i < 5; i++) { // U-tubes
-    const x = -0.9 + i * 0.45;
-    pipe(x, 1.0, 0.4, x, 3.6, 0.4, 0.07, orangeM, g);
-    const u = add(new THREE.TorusGeometry(0.22, 0.07, 8, 14, Math.PI), orangeM, x + 0.22, 3.6, 0.4, g, { cast: false }); u.rotation.z = 0;
-    pipe(x + 0.44, 3.6, 0.4, x + 0.44, 1.0, 0.4, 0.07, orangeM, g);
-  }
-  const wtr = add(box(2.6, 3.4, 2.6), waterMat, 0, 2.4, 0, g, { cast: false }); wtr.userData.ndSkip = true;
-  pipe(0.8, 4.6, 0, 0.8, 4.6, -98, 0.2, bluePipeM, g); // secondary steam pipe to turbine
+  const g = new THREE.Group(); g.position.set(0, 0, 0); env.add(g);
+  add(new THREE.CylinderGeometry(10.4, 10.8, 0.7, 36), concreteM, 0, 0.35, 0, g, { cast: false }); // raft
+  const shell = add(new THREE.CylinderGeometry(9, 9, 11, 36, 1, true, Math.PI * 0.25 + 0.95, Math.PI * 2 - 1.9), concreteM, 0, 6.2, 0, g);
+  shell.material.side = THREE.DoubleSide;
+  const liner = add(new THREE.CylinderGeometry(8.55, 8.55, 10.6, 36, 1, true, Math.PI * 0.25 + 0.95, Math.PI * 2 - 1.9), steelM, 0, 6.1, 0, g);
+  liner.material = steelM.clone(); liner.material.side = THREE.DoubleSide;
+  add(new THREE.SphereGeometry(9, 36, 16, 0, Math.PI * 2, 0, Math.PI / 2), concreteM, 0, 11.7, 0, g); // dome
+  add(new THREE.TorusGeometry(9.05, 0.22, 8, 40), steelD, 0, 11.7, 0, g).rotation.x = Math.PI / 2;
+  beacon = add(new THREE.SphereGeometry(0.3, 10, 8), new THREE.MeshBasicMaterial({ color: '#ff5544' }), 0, 21.1, 0, g, { cast: false }); beacon.userData.ndSkip = true;
+  // --- reactor pressure vessel: tall steel cylinder, dished bottom, head + CRDMs ---
+  const v = new THREE.Group(); v.position.set(0, 0, 0); g.add(v);
+  add(new THREE.CylinderGeometry(1.15, 1.15, 4.6, 24, 1, true, Math.PI * 0.25 + 0.8, Math.PI * 2 - 1.6), vesselM, 0, 3.4, 0, v).material.side = THREE.DoubleSide;
+  const dish = add(new THREE.SphereGeometry(1.15, 24, 10, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), vesselM, 0, 1.1, 0, v); dish.scale.y = 0.55;
+  add(new THREE.SphereGeometry(1.18, 24, 10, 0, Math.PI * 2, 0, Math.PI / 2), steelD, 0, 5.7, 0, v); // head
+  for (let ix = -2; ix <= 2; ix++) for (let iz = -1; iz <= 1; iz++) add(new THREE.CylinderGeometry(0.09, 0.09, 0.9, 7), steelD, ix * 0.38, 6.6, iz * 0.38, v, { cast: false });
+  const wtr = add(new THREE.CylinderGeometry(1.0, 1.0, 4.2, 20), waterMat, 0, 3.3, 0, v, { cast: false }); wtr.userData.ndSkip = true;
+  const rodM = mat('#5b6672');
+  for (let ix = -3; ix <= 3; ix++) for (let iz = -3; iz <= 3; iz++) { if (ix * ix + iz * iz > 11) continue; add(new THREE.CylinderGeometry(0.05, 0.05, 3.4, 6), rodM, ix * 0.24, 3.1, iz * 0.24, v, { cast: false }); } // fuel assembly grid
+  coreGlow = add(new THREE.CylinderGeometry(0.85, 0.85, 3.2, 16), new THREE.MeshBasicMaterial({ color: '#ff9a3c', transparent: true, opacity: 0, depthWrite: false }), 0, 3.1, 0, v, { cast: false }); coreGlow.userData.ndSkip = true;
+  rodGroup = new THREE.Group(); rodGroup.position.set(0, 6.1, 0); v.add(rodGroup);
+  for (let ix = -2; ix <= 2; ix++) for (let iz = -1; iz <= 1; iz++) add(new THREE.CylinderGeometry(0.045, 0.045, 2.4, 6), mat('#2f3b47'), ix * 0.38, -1.0, iz * 0.38, rodGroup, { cast: false });
+  for (let i = 0; i < 14; i++) { const b = puff('#dff4ff'); b.userData.seed = i / 14; bubbles.push(b); }
+  // --- steam generators (taller than RPV) + pressurizer + pumps + short legs ---
+  const sgPos = [[-3.6, -1.4], [3.4, -1.8], [0.2, -4.2]];
+  sgPos.forEach(([sx, sz], idx) => {
+    const sg = new THREE.Group(); sg.position.set(sx, 0, sz); g.add(sg);
+    const shellSg = add(new THREE.CylinderGeometry(1.25, 1.25, 7.6, 24, 1, idx === 1, Math.PI * 0.25 + 0.8, Math.PI * 2 - 1.6), steelM, 0, 4.6, 0, sg);
+    if (idx === 1) shellSg.material.side = THREE.DoubleSide;
+    add(new THREE.SphereGeometry(1.28, 24, 10, 0, Math.PI * 2, 0, Math.PI / 2), steelD, 0, 8.4, 0, sg);
+    add(new THREE.CylinderGeometry(1.3, 1.4, 0.5, 24), steelD, 0, 0.95, 0, sg);
+    if (idx === 1) for (let i = 0; i < 5; i++) { const x = -0.7 + i * 0.35; pipe(x, 1.6, 0.3, x, 6.4, 0.3, 0.055, orangeM, sg); const u = add(new THREE.TorusGeometry(0.17, 0.055, 7, 12, Math.PI), orangeM, x + 0.17, 6.4, 0.3, sg, { cast: false }); pipe(x + 0.34, 6.4, 0.3, x + 0.34, 1.6, 0.3, 0.055, orangeM, sg); }
+    pipe(0, 5.2, 0, -sx * 0.72, 5.0, -sz * 0.72, 0.2, orangeM, sg); // hot leg to vessel
+    pipe(0, 2.0, 0, -sx * 0.55, 1.5, -sz * 0.55, 0.18, bluePipeM, sg); // cold leg via pump
+    const pump = add(new THREE.CylinderGeometry(0.5, 0.5, 0.8, 14), mat('#3a7bd5'), -sx * 0.55, 1.3, -sz * 0.55, sg); pump.rotation.z = Math.PI / 2;
+    pipe(0, 8.8, 0, 14 - sx, 6.5, -6 - sz, 0.2, bluePipeM, sg); // main steam line toward turbine hall
+  });
+  const pz = new THREE.Group(); pz.position.set(-2.7, 0, 2.9); g.add(pz); // pressurizer on one loop
+  add(new THREE.CylinderGeometry(0.55, 0.55, 5.4, 16), steelM, 0, 3.6, 0, pz);
+  add(new THREE.SphereGeometry(0.57, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), steelD, 0, 6.3, 0, pz);
+  pipe(0, 2.2, 0, 1.2, 4.6, -3.4, 0.12, orangeM, pz);
   for (let i = 0; i < 6; i++) { const p = puff(); p.userData.seed = i / 6; sgPuffs.push(p); }
-  // question icons: fire / steam / magnet
-  iconFire = new THREE.Group(); iconFire.position.set(-2.4, 4.9, 2.2); g.add(iconFire);
+  for (let i = 0; i < 6; i++) { const d = puff('#ffb46c'); d.userData.seed = i / 6; flowDots.push(d); }
+  // question icons above the SG/turbine sightline
+  iconFire = new THREE.Group(); iconFire.position.set(4.6, 8.7, 5.8); g.add(iconFire);
   add(new THREE.ConeGeometry(0.55, 1.5, 10), new THREE.MeshBasicMaterial({ color: '#ff7b3b' }), 0, 0, 0, iconFire, { cast: false });
   add(new THREE.ConeGeometry(0.3, 0.9, 10), new THREE.MeshBasicMaterial({ color: '#ffd93b' }), 0, -0.15, 0.1, iconFire, { cast: false });
-  iconSteam = new THREE.Group(); iconSteam.position.set(0, 5.0, 2.2); g.add(iconSteam);
+  iconSteam = new THREE.Group(); iconSteam.position.set(6.2, 8.9, 5.8); g.add(iconSteam);
   for (const [x, y, s] of [[-0.4, 0, 0.45], [0.1, 0.25, 0.6], [0.55, 0, 0.42]]) add(new THREE.SphereGeometry(s, 12, 9), new THREE.MeshBasicMaterial({ color: '#ffffff' }), x, y, 0, iconSteam, { cast: false });
-  iconMagnet = new THREE.Group(); iconMagnet.position.set(2.4, 4.9, 2.2); g.add(iconMagnet);
+  iconMagnet = new THREE.Group(); iconMagnet.position.set(7.8, 8.7, 5.8); g.add(iconMagnet);
   const mg = add(new THREE.TorusGeometry(0.55, 0.2, 10, 20, Math.PI), mat('#d63a2f'), 0, 0.2, 0, iconMagnet, { cast: false }); mg.rotation.z = Math.PI;
   add(box(0.38, 0.5, 0.38), mat('#f2f2f2'), -0.55, -0.25, 0, iconMagnet, { cast: false });
   add(box(0.38, 0.5, 0.38), mat('#f2f2f2'), 0.55, -0.25, 0, iconMagnet, { cast: false });
   iconFire.traverse((o) => { o.userData.ndSkip = true; }); iconSteam.traverse((o) => { o.userData.ndSkip = true; }); iconMagnet.traverse((o) => { o.userData.ndSkip = true; });
 }
 
-// ===== station 3: turbine + generator + town (z -220) =====
-let turbineFan; const houseWins = [];
+// ===== turbine hall (east): long rectangle, horizontal shaft line, condenser =====
+let shaft; const yardLamps = [];
 {
-  const g = new THREE.Group(); g.position.set(0, 0, -220); env.add(g);
-  add(tbox(9, 0.35, 8, 2), concreteM, 0, 0.17, 0, g, { cast: false });
-  const body = add(new THREE.CylinderGeometry(1.15, 1.15, 4.6, 20), mat('#3d5a74'), -0.6, 1.6, 0, g); body.rotation.x = Math.PI / 2;
-  turbineFan = new THREE.Group(); turbineFan.position.set(-0.6, 1.6, 2.45); g.add(turbineFan);
-  add(new THREE.CylinderGeometry(0.3, 0.3, 0.3, 12), steelD, 0, 0, 0, turbineFan).rotation.x = Math.PI / 2;
-  for (let i = 0; i < 8; i++) { const hold = new THREE.Group(); hold.rotation.z = i * Math.PI / 4; turbineFan.add(hold); add(box(0.34, 1.05, 0.08), mat('#c8d4de'), 0, 0.62, 0, hold, { cast: false }); }
-  add(tbox(1.8, 1.5, 1.8, 1), mat('#e2574c'), 3.4, 1.1, 0, g); // generator
-  pipe(0.8, 4.6, 100, 0.8, 2.4, 1.5, 0.2, bluePipeM, g);
-  pipe(1.2, 1.2, 0, 1.2, 1.2, -98, 0.18, greyPipeM, g); // exhaust to condenser/cooling
-  for (let i = 0; i < 3; i++) { // pylons
-    const p = new THREE.Group(); p.position.set(4.6 + i * 3.4, 0, -4 - i * 3); g.add(p);
-    add(box(0.22, 5.2, 0.22), steelD, 0, 2.6, 0, p);
-    add(box(2.2, 0.16, 0.16), steelD, 0, 4.8, 0, p);
-    add(box(1.6, 0.14, 0.14), steelD, 0, 4.2, 0, p);
-  }
-  for (let i = 0; i < 4; i++) { // town houses
-    const h = new THREE.Group(); h.position.set(5.0 + (i % 2) * 2.2, 0, -8 + Math.floor(i / 2) * 3.4); g.add(h);
-    add(tbox(2.0, 1.5, 1.8, 1.2), M.plaster, 0, 0.75, 0, h);
-    const rf = add(tbox(2.3, 0.16, 2.1, 1), M.roof, 0, 1.58, 0, h); rf.rotation.z = 0.05;
-    const win = add(box(0.5, 0.45, 0.06), new THREE.MeshBasicMaterial({ color: '#5a6672' }), -0.4, 0.85, 0.93, h, { cast: false });
-    win.userData.ndSkip = true; houseWins.push(win);
-    const win2 = add(box(0.5, 0.45, 0.06), win.material, 0.45, 0.85, 0.93, h, { cast: false }); win2.userData.ndSkip = true; houseWins.push(win2);
-  }
+  const g = new THREE.Group(); g.position.set(23, 0, -6); env.add(g);
+  add(tbox(36, 0.35, 15, 3), concreteM, 0, 0.17, 0, g, { cast: false });
+  add(tbox(36, 7.5, 0.5, 3), hallM, 0, 3.75, -7.25, g); // north wall
+  add(tbox(0.5, 7.5, 15, 3), hallM, -18, 3.75, 0, g); add(tbox(0.5, 7.5, 15, 3), hallM, 18, 3.75, 0, g);
+  add(tbox(36, 1.1, 0.5, 3), hallM, 0, 0.55, 7.25, g); // low south wall (cutaway)
+  add(tbox(36, 0.4, 8, 3), roofM, 0, 7.7, -3.5, g); // partial roof
+  shaft = new THREE.Group(); shaft.position.set(0, 2.6, 0); g.add(shaft);
+  const seg = (x, r, len, m) => { const c = add(new THREE.CylinderGeometry(r, r, len, 18), m, x, 0, 0, shaft); c.rotation.z = Math.PI / 2; return c; };
+  seg(-10, 0.75, 4.5, mat('#3d5a74')); seg(-4.5, 1.0, 5.5, mat('#466b87')); seg(2.5, 1.25, 6.5, mat('#527b99')); // HP/IP/LP turbines
+  for (let i = 0; i < 7; i++) { const bl = add(box(0.16, 2.1 - i * 0.12, 0.3), mat('#c8d4de'), -11.5 + i * 2.2, 0, 0, shaft, { cast: false }); }
+  seg(9.5, 1.35, 6, mat('#e2574c')); // generator
+  seg(14, 0.6, 2.4, steelD); // exciter
+  add(tbox(9, 1.8, 4.5, 2), steelD, 2.5, 0.9, 0, g); // condenser under LP turbine
+  add(tbox(5, 2.2, 3, 1.5), mat('#7fb3d5'), -13, 1.1, 3.5, g); // feedwater heaters
+  pipe(-16, 6.5, 0, -9, 3.6, 0, 0.22, bluePipeM, g); // steam inlet from SGs
+  pipe(2.5, 0.8, -2.2, -20, 0.8, -14, 0.3, greyPipeM, g); // circulating water toward tower (buried route shown low)
+  pipe(2.5, 0.8, 2.2, -20, 0.8, -10, 0.3, greyPipeM, g);
+  // switchyard beyond the hall
+  const sy = new THREE.Group(); sy.position.set(19, 0, 15); g.add(sy);
+  for (let i = 0; i < 3; i++) { add(tbox(2.4, 2.0, 1.6, 1), mat('#5b6672'), i * 4 - 4, 1.0, 0, sy); for (let k = 0; k < 3; k++) add(new THREE.CylinderGeometry(0.09, 0.13, 0.9, 7), mat('#d8dee6'), i * 4 - 4.7 + k * 0.7, 2.4, 0, sy, { cast: false }); }
+  for (let i = 0; i < 3; i++) { const p = new THREE.Group(); p.position.set(i * 6 - 6, 0, -7); sy.add(p); add(box(0.25, 7, 0.25), steelD, 0, 3.5, 0, p); add(box(3.2, 0.18, 0.18), steelD, 0, 6.5, 0, p); const lamp = add(new THREE.SphereGeometry(0.18, 10, 8), new THREE.MeshBasicMaterial({ color: '#5a6672' }), 0, 6.9, 0, p, { cast: false }); lamp.userData.ndSkip = true; yardLamps.push(lamp); }
 }
 
-// ===== station 4: cooling tower + river (z -320) =====
+// ===== cooling tower (apart NW): hyperboloid shell, tallest structure =====
 const plume = [];
 {
-  const g = new THREE.Group(); g.position.set(0, 0, -320); env.add(g);
-  add(tbox(9, 0.35, 8, 2), concreteM, 0, 0.17, 0, g, { cast: false });
-  add(new THREE.CylinderGeometry(1.9, 2.7, 6.2, 24, 1, true), concreteM, 0, 3.4, 0, g);
-  add(new THREE.TorusGeometry(1.95, 0.16, 8, 28), steelD, 0, 6.5, 0, g).rotation.x = Math.PI / 2;
-  add(new THREE.CylinderGeometry(2.75, 2.85, 0.5, 24), steelD, 0, 0.55, 0, g);
-  const basin = add(new THREE.CylinderGeometry(2.2, 2.2, 0.15, 24), waterMat, 0, 0.85, 0, g, { cast: false }); basin.userData.ndSkip = true;
-  const river = add(new THREE.PlaneGeometry(16, 90), mat('#4fa8bf'), 10.5, 0.03, 0, g, { cast: false }); river.rotation.x = -Math.PI / 2;
-  pipe(1.2, 1.2, 98, 1.2, 1.4, 2, 0.18, greyPipeM, g);
-  for (let i = 0; i < 7; i++) { const p = puff(); p.userData.seed = i / 7; plume.push(p); }
+  const g = new THREE.Group(); g.position.set(-28, 0, -34); env.add(g);
+  const pts = [];
+  for (let i = 0; i <= 20; i++) { const t = i / 20, y = t * 34; const r = 7.6 + 3.8 * Math.pow(Math.abs(t - 0.62) / 0.62, 1.7) * (t < 0.62 ? 1 : 0.32); pts.push(new THREE.Vector2(Math.max(6.8, r), y)); }
+  const shell = add(new THREE.LatheGeometry(pts, 36), concreteM, 0, 1.2, 0, g); shell.material.side = THREE.DoubleSide;
+  add(new THREE.TorusGeometry(8.6, 0.3, 8, 36), steelD, 0, 35.2, 0, g).rotation.x = Math.PI / 2;
+  for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2; const col = add(box(0.35, 2.4, 0.35), concreteM, Math.cos(a) * 10.6, 0.9, Math.sin(a) * 10.6, g); col.rotation.y = -a; }
+  const basin = add(new THREE.CylinderGeometry(10.4, 10.4, 0.25, 32), waterMat, 0, 0.45, 0, g, { cast: false }); basin.userData.ndSkip = true;
+  pipe(8, 0.8, 8, 34, 0.8, 24, 0.32, greyPipeM, g); pipe(9, 0.8, 6, 35, 0.8, 22, 0.32, greyPipeM, g); // to condenser
+  for (let i = 0; i < 8; i++) { const p = puff(); p.userData.seed = i / 8; plume.push(p); }
 }
 
-// ===== station 5: containment dome + control rods (z -420) =====
-let rodGroup, beacon;
-{
-  const g = new THREE.Group(); g.position.set(0, 0, -420); env.add(g);
-  add(tbox(10, 0.35, 9, 2), concreteM, 0, 0.17, 0, g, { cast: false });
-  add(new THREE.CylinderGeometry(4.1, 4.1, 3.2, 28, 1, true, Math.PI * 0.28, Math.PI * 1.55), concreteM, 0, 1.9, 0, g);
-  const dome = add(new THREE.SphereGeometry(4.1, 28, 14, 0, Math.PI * 2, 0, Math.PI / 2), concreteM, 0, 3.5, 0, g);
-  add(new THREE.CylinderGeometry(3.7, 3.7, 3.0, 28, 1, true, Math.PI * 0.28, Math.PI * 1.55), steelM, 0, 1.85, 0, g); // steel liner
-  add(tbox(2.6, 1.6, 2.6, 1), mat('#5b6672'), 0, 1.15, 0, g); // core block
-  const coreGlow2 = add(box(2.2, 1.2, 2.2), new THREE.MeshBasicMaterial({ color: '#ff9a3c', transparent: true, opacity: 0.5, depthWrite: false }), 0, 1.15, 0, g, { cast: false });
-  coreGlow2.userData.ndSkip = true; g.userData.coreGlow2 = coreGlow2;
-  rodGroup = new THREE.Group(); rodGroup.position.set(0, 3.6, 0); g.add(rodGroup);
-  for (let ix = -2; ix <= 2; ix++) add(new THREE.CylinderGeometry(0.09, 0.09, 2.2, 8), mat('#2f3b47'), ix * 0.5, -0.6, 0, rodGroup, { cast: false });
-  add(box(2.6, 0.18, 0.5), steelD, 0, 0.55, 0, rodGroup);
-  beacon = add(new THREE.SphereGeometry(0.22, 10, 8), new THREE.MeshBasicMaterial({ color: '#ff5544' }), 0, 7.9, 0, g, { cast: false });
-  beacon.userData.ndSkip = true;
-  g.userData.dome = dome;
-}
-
-// ===== station 6: backup pumps + generators + elevated tank (z -520) =====
-const pumpWheels = []; const exhaust = [];
-{
-  const g = new THREE.Group(); g.position.set(0, 0, -520); env.add(g);
-  add(tbox(10, 0.35, 9, 2), concreteM, 0, 0.17, 0, g, { cast: false });
-  for (const px of [-2.2, 0.2]) { // pumps
-    add(new THREE.CylinderGeometry(0.85, 0.85, 0.7, 16), mat('#3a7bd5'), px, 0.85, 1.2, g);
-    const wheel = new THREE.Group(); wheel.position.set(px, 0.85, 1.65); g.add(wheel);
-    for (let i = 0; i < 4; i++) { const sp = add(box(0.1, 1.3, 0.08), steelD, 0, 0, 0, wheel, { cast: false }); sp.rotation.z = i * Math.PI / 4; }
-    pumpWheels.push(wheel);
-    pipe(px, 0.85, 0.8, px, 0.85, -3.5, 0.14, bluePipeM, g);
-  }
-  for (const gx of [-2.6, 0.6]) { // diesel generators
-    add(tbox(2.2, 1.3, 1.4, 1), mat('#f39c12'), gx, 0.85, -2.2, g);
-    add(new THREE.CylinderGeometry(0.12, 0.12, 1.0, 8), steelD, gx + 0.7, 1.9, -2.2, g);
-  }
-  for (let i = 0; i < 5; i++) { const p = puff('#cfd6dd'); p.userData.seed = i / 5; exhaust.push(p); }
-  const tank = new THREE.Group(); tank.position.set(3.8, 0, -1); g.add(tank); // elevated tank
-  for (const [lx, lz] of [[-0.9, -0.9], [0.9, -0.9], [-0.9, 0.9], [0.9, 0.9]]) add(box(0.2, 4.6, 0.2), steelD, lx, 2.3, lz, tank);
-  add(new THREE.CylinderGeometry(1.6, 1.6, 1.9, 16), mat('#7fb3d5'), 0, 5.5, 0, tank);
-  add(new THREE.ConeGeometry(1.85, 0.9, 16), M.roof, 0, 6.9, 0, tank);
-  pipe(3.8, 4.6, -1, 1.0, 1.0, -1, 0.12, bluePipeM, g);
-}
-
-// ===== station 7: spent-fuel pool (z -620) =====
+// ===== fuel building (west neighbor): deep pool + rack grid + crane =====
 let poolWater; const poolAssemblies = [];
 {
-  const g = new THREE.Group(); g.position.set(0, 0, -620); env.add(g);
-  add(tbox(9.5, 0.35, 8.5, 2), concreteM, 0, 0.17, 0, g, { cast: false });
-  add(tbox(6.4, 1.1, 0.4, 1), concreteM, 0, 0.55, 2.6, g);
-  add(tbox(6.4, 1.1, 0.4, 1), concreteM, 0, 0.55, -2.6, g);
-  add(tbox(0.4, 1.1, 5.6, 1), concreteM, -3.2, 0.55, 0, g);
-  add(tbox(0.4, 1.1, 5.6, 1), concreteM, 3.2, 0.55, 0, g);
-  poolWater = add(box(6.0, 0.12, 4.8), new THREE.MeshBasicMaterial({ color: '#2e7fc4', transparent: true, opacity: 0.62 }), 0, 1.02, 0, g, { cast: false });
-  poolWater.userData.ndSkip = true;
-  for (let ix = -2; ix <= 2; ix++) for (let iz = -1; iz <= 1; iz++) {
-    const a = add(box(0.55, 1.5, 0.55), new THREE.MeshBasicMaterial({ color: '#7fd0ff' }), ix * 1.05, 0.72, iz * 1.2, g, { cast: false });
-    a.userData.ndSkip = true; poolAssemblies.push(a);
+  const g = new THREE.Group(); g.position.set(-16, 0, 6); env.add(g);
+  add(tbox(15, 0.35, 12, 3), concreteM, 0, 0.17, 0, g, { cast: false });
+  add(tbox(15, 7, 0.5, 3), hallM, 0, 3.5, -6, g); add(tbox(0.5, 7, 12, 3), hallM, -7.5, 3.5, 0, g); add(tbox(0.5, 7, 12, 3), hallM, 7.5, 3.5, 0, g);
+  add(tbox(15, 1.0, 0.5, 3), hallM, 0, 0.5, 6, g);
+  add(tbox(15, 0.4, 6.5, 3), roofM, 0, 7.2, -2.8, g);
+  add(tbox(6, 0.5, 2.2, 2), concreteM, 10.5, 0.4, -2, g); // transfer canal toward containment
+  // pool pit: walls + deep water + rack grid
+  add(tbox(9.6, 2.6, 0.4, 2), concreteM, 0, 1.3, 3.4, g); add(tbox(9.6, 2.6, 0.4, 2), concreteM, 0, 1.3, -3.4, g);
+  add(tbox(0.4, 2.6, 7.2, 2), concreteM, -4.8, 1.3, 0, g); add(tbox(0.4, 2.6, 7.2, 2), concreteM, 4.8, 1.3, 0, g);
+  poolWater = add(box(9.2, 0.14, 6.4), new THREE.MeshBasicMaterial({ color: '#2e7fc4', transparent: true, opacity: 0.55 }), 0, 2.35, 0, g, { cast: false }); poolWater.userData.ndSkip = true;
+  for (let ix = -4; ix <= 4; ix++) for (let iz = -2; iz <= 2; iz++) {
+    add(box(0.62, 1.7, 0.62), steelD, ix * 0.95, 0.95, iz * 1.15, g, { cast: false });
+    const a = add(box(0.48, 1.55, 0.48), new THREE.MeshBasicMaterial({ color: '#7fd0ff' }), ix * 0.95, 1.0, iz * 1.15, g, { cast: false }); a.userData.ndSkip = true; poolAssemblies.push(a);
   }
-  add(box(7.6, 0.25, 0.4), steelD, 0, 4.4, 0, g); // crane beam
-  add(box(0.25, 4.4, 0.25), steelD, -3.7, 2.2, 0, g);
-  add(box(0.25, 4.4, 0.25), steelD, 3.7, 2.2, 0, g);
-  add(box(0.08, 2.2, 0.08), steelD, 1.0, 3.3, 0, g, { cast: false });
+  add(box(13, 0.3, 0.5), steelD, 0, 6.4, 0, g); add(box(0.3, 6.4, 0.3), steelD, -6.4, 3.2, 0, g); add(box(0.3, 6.4, 0.3), steelD, 6.4, 3.2, 0, g); // bridge crane
+  add(box(0.08, 2.6, 0.08), steelD, 1.5, 5.0, 0, g, { cast: false });
 }
 
-// ===== station 8: pellet vs coal balance (z -720) =====
+// ===== diesel building + tanks (south yard) =====
+const pumpWheels = []; const exhaust = [];
+{
+  const g = new THREE.Group(); g.position.set(9, 0, 17); env.add(g);
+  add(tbox(13, 0.35, 8, 3), concreteM, 0, 0.17, 0, g, { cast: false });
+  add(tbox(13, 4.6, 0.5, 3), hallM, 0, 2.3, -4, g); add(tbox(0.5, 4.6, 8, 3), hallM, -6.5, 2.3, 0, g); add(tbox(0.5, 4.6, 8, 3), hallM, 6.5, 2.3, 0, g);
+  add(tbox(13, 0.35, 8, 3), roofM, 0, 4.8, 0, g);
+  for (const gx of [-3.4, 1.2]) {
+    add(tbox(3.2, 1.7, 1.9, 1), mat('#f39c12'), gx, 1.05, -1.2, g);
+    add(new THREE.CylinderGeometry(0.14, 0.14, 2.6, 8), steelD, gx + 1.1, 3.2, -1.2, g);
+    const wheel = new THREE.Group(); wheel.position.set(gx - 1.8, 1.05, -1.2); g.add(wheel);
+    for (let i = 0; i < 4; i++) { const sp = add(box(0.09, 1.5, 0.07), steelD, 0, 0, 0, wheel, { cast: false }); sp.rotation.z = i * Math.PI / 4; }
+    pumpWheels.push(wheel);
+  }
+  for (let i = 0; i < 5; i++) { const p = puff('#cfd6dd'); p.userData.seed = i / 5; exhaust.push(p); }
+  for (const tx of [5.2, 7.6]) { add(new THREE.CylinderGeometry(1.1, 1.1, 2.6, 16), mat('#7fb3d5'), tx - 2, 1.3, 2.6, g); }
+  pipe(-3, 0.8, -1, -8, 0.8, -12, 0.16, bluePipeM, g); // backup feed toward containment
+}
+
+// ===== pellet vs coal balance (fuel-building yard, plant behind) =====
 let scaleBeam, scalePellet;
 {
-  const g = new THREE.Group(); g.position.set(0, 0, -720); env.add(g);
-  add(tbox(9.5, 0.35, 8.5, 2), concreteM, 0, 0.17, 0, g, { cast: false });
-  add(new THREE.CylinderGeometry(0.22, 0.3, 3.0, 10), steelD, 0, 1.5, 0, g);
-  scaleBeam = new THREE.Group(); scaleBeam.position.set(0, 3.0, 0); g.add(scaleBeam);
-  add(box(5.6, 0.14, 0.14), steelD, 0, 0, 0, scaleBeam);
-  for (const sx of [-2.6, 2.6]) {
-    add(box(0.05, 0.8, 0.05), steelD, sx, -0.45, 0, scaleBeam, { cast: false });
-    add(new THREE.CylinderGeometry(0.85, 0.6, 0.16, 14), mat('#c79f5c'), sx, -0.9, 0, scaleBeam);
-  }
-  scalePellet = add(new THREE.CylinderGeometry(0.3, 0.3, 0.4, 12), new THREE.MeshBasicMaterial({ color: '#ffd93b' }), -2.6, -0.68, 0, scaleBeam, { cast: false });
-  scalePellet.userData.ndSkip = true;
+  const g = new THREE.Group(); g.position.set(-16, 0, 18); env.add(g);
+  add(tbox(10, 0.3, 7, 2), concreteM, 0, 0.15, 0, g, { cast: false });
+  add(new THREE.CylinderGeometry(0.2, 0.3, 3.2, 10), steelD, 0, 1.6, 0, g);
+  scaleBeam = new THREE.Group(); scaleBeam.position.set(0, 3.2, 0); g.add(scaleBeam);
+  add(box(6.2, 0.14, 0.14), steelD, 0, 0, 0, scaleBeam);
+  for (const sx of [-2.9, 2.9]) { add(box(0.05, 0.8, 0.05), steelD, sx, -0.45, 0, scaleBeam, { cast: false }); add(new THREE.CylinderGeometry(1.1, 0.8, 0.16, 14), mat('#c79f5c'), sx, -0.9, 0, scaleBeam); }
+  scalePellet = add(new THREE.CylinderGeometry(0.42, 0.42, 0.5, 12), new THREE.MeshBasicMaterial({ color: '#ffd93b' }), -2.9, -0.68, 0, scaleBeam, { cast: false }); scalePellet.userData.ndSkip = true;
   const coalM = mat('#23272c');
-  for (let i = 0; i < 9; i++) {
-    const s = 0.2 + (i % 3) * 0.09;
-    const c = add(new THREE.DodecahedronGeometry(s, 0), coalM, 2.6 + ((i % 3) - 1) * 0.3, -0.72 + Math.floor(i / 3) * 0.16, ((i * 7) % 3 - 1) * 0.25, scaleBeam, { cast: false });
-    c.rotation.set(i, i * 2, 0);
-  }
-  for (let i = 0; i < 14; i++) { // coal heap beside
-    const s = 0.3 + (i % 4) * 0.12;
-    const c = add(new THREE.DodecahedronGeometry(s, 0), coalM, 3.9 + ((i % 4) - 1.5) * 0.4, 0.25 + Math.floor(i / 4) * 0.22, 1.6 + ((i * 5) % 3 - 1) * 0.35, g);
-    c.rotation.set(i * 1.3, i, 0);
-  }
+  for (let i = 0; i < 9; i++) { const s = 0.2 + (i % 3) * 0.09; const c = add(new THREE.DodecahedronGeometry(s, 0), coalM, 2.9 + ((i % 3) - 1) * 0.3, -0.72 + Math.floor(i / 3) * 0.16, ((i * 7) % 3 - 1) * 0.25, scaleBeam, { cast: false }); c.rotation.set(i, i * 2, 0); }
+  for (let i = 0; i < 16; i++) { const s = 0.32 + (i % 4) * 0.13; const c = add(new THREE.DodecahedronGeometry(s, 0), coalM, 4.6 + ((i % 4) - 1.5) * 0.45, 0.3 + Math.floor(i / 4) * 0.24, -2.6 + ((i * 5) % 3 - 1) * 0.4, g); c.rotation.set(i * 1.3, i, 0); }
 }
 
 function worldState(S, f) {
   trees.forEach((t, i) => { t.userData.crown.rotation.z = Math.sin(f * 0.04 + i * 1.3) * 0.03; });
-  coreGlow.material.opacity = (S.heat || 0) * (0.35 + 0.12 * Math.sin(f * 0.3));
+  coreGlow.material.opacity = (S.heat || 0) * (0.32 + 0.1 * Math.sin(f * 0.3));
   bubbles.forEach((b) => {
     const t = (f * 0.012 * (0.4 + (S.heat || 0)) + b.userData.seed) % 1;
-    b.position.set(Math.sin(b.userData.seed * 40) * 1.1, 0.9 + t * 2.2, -20 + Math.cos(b.userData.seed * 31) * 1.1);
-    b.scale.setScalar(0.07 + t * 0.1);
+    b.position.set(Math.sin(b.userData.seed * 40) * 0.6, 1.4 + t * 3.6, Math.cos(b.userData.seed * 31) * 0.6);
+    b.scale.setScalar(0.06 + t * 0.09);
     b.material.opacity = (S.heat || 0) * (1 - t) * 0.85; b.visible = b.material.opacity > 0.03;
   });
-  flowDots.forEach((d) => {
-    const t = (f * 0.008 + d.userData.seed) % 1;
-    d.position.set(1.8, 1.2, -20 - t * 98);
-    d.scale.setScalar(0.16);
+  flowDots.forEach((d) => { // primary loop: vessel -> SG -> pump -> vessel (short legs)
+    const t = (f * 0.01 + d.userData.seed) % 1;
+    const pts = [[0.8, 5.0, -0.6], [3.2, 5.1, -1.7], [3.4, 2.2, -1.8], [1.8, 1.5, -1.0], [0.7, 2.2, -0.4]];
+    const seg = Math.min(3, Math.floor(t * 4)), lt = t * 4 - seg;
+    d.position.set(pts[seg][0] + (pts[seg + 1][0] - pts[seg][0]) * lt, pts[seg][1] + (pts[seg + 1][1] - pts[seg][1]) * lt, pts[seg][2] + (pts[seg + 1][2] - pts[seg][2]) * lt);
+    d.scale.setScalar(0.14);
     d.material.opacity = (S.primaryFlow || 0) * 0.9; d.visible = d.material.opacity > 0.03;
   });
   iconFire.visible = (S.iconFire || 0) > 0.02; iconFire.scale.setScalar(0.5 + 0.85 * (S.iconFire || 0));
@@ -385,32 +343,32 @@ function worldState(S, f) {
   iconMagnet.visible = (S.iconMagnet || 0) > 0.02; iconMagnet.scale.setScalar(0.5 + 0.85 * (S.iconMagnet || 0));
   sgPuffs.forEach((p) => {
     const t = (f * 0.02 + p.userData.seed) % 1;
-    p.position.set(0.8 + Math.sin(f * 0.08 + p.userData.seed * 9) * 0.2, 5.4 + t * 2.4, -120);
-    p.scale.setScalar(0.25 + t * 0.8);
-    p.material.opacity = (S.steam || 0) * (1 - t) * 0.8; p.visible = p.material.opacity > 0.03;
+    p.position.set(3.4 + t * 8, 9.2 - t * 1.6, -1.8 - t * 3);
+    p.scale.setScalar(0.22 + t * 0.6);
+    p.material.opacity = (S.steam || 0) * (1 - t) * 0.75; p.visible = p.material.opacity > 0.03;
   });
-  turbineFan.rotation.z = S.turbineA || 0;
-  houseWins.forEach((w) => { w.material.color.set((S.powerOn || 0) > 0.5 ? '#ffd93b' : '#5a6672'); });
+  shaft.rotation.x = S.turbineA || 0;
+  yardLamps.forEach((w) => { w.material.color.set((S.powerOn || 0) > 0.5 ? '#ffd93b' : '#5a6672'); });
   plume.forEach((p) => {
     const t = (f * 0.014 + p.userData.seed) % 1;
-    p.position.set(Math.sin(f * 0.05 + p.userData.seed * 8) * 0.4, 6.8 + t * 3.4, -320);
-    p.scale.setScalar(0.7 + t * 1.6);
-    p.material.opacity = (0.25 + 0.75 * (S.cool || 0)) * (1 - t) * 0.75; p.visible = p.material.opacity > 0.03;
+    p.position.set(-28 + Math.sin(f * 0.05 + p.userData.seed * 8) * 0.8, 36 + t * 9, -34);
+    p.scale.setScalar(1.6 + t * 3.4);
+    p.material.opacity = (0.3 + 0.7 * (S.cool || 0)) * (1 - t) * 0.7; p.visible = p.material.opacity > 0.03;
   });
-  rodGroup.position.y = 3.6 - (S.rodDrop || 0) * 1.9;
+  rodGroup.position.y = 6.1 - (S.rodDrop || 0) * 1.7;
   beacon.material.color.set((S.rodDrop || 0) > 0.6 ? '#57d977' : ((f % 40) < 20 ? '#ff5544' : '#7a2018'));
   pumpWheels.forEach((w) => { w.rotation.z = S.pumpA || 0; });
   exhaust.forEach((p, i) => {
     const t = (f * 0.025 + p.userData.seed) % 1;
-    p.position.set(-1.9 + (i % 2) * 3.2, 2.6 + t * 1.6, -522.2);
-    p.scale.setScalar(0.18 + t * 0.5);
-    p.material.opacity = f > 836 ? (1 - t) * 0.6 : 0; p.visible = p.material.opacity > 0.03;
+    p.position.set(7.3 + (i % 2) * 4.6, 4.6 + t * 2.2, 15.8);
+    p.scale.setScalar(0.2 + t * 0.55);
+    p.material.opacity = f > 836 ? (1 - t) * 0.55 : 0; p.visible = p.material.opacity > 0.03;
   });
-  poolWater.material.color.setHSL(0.58, 0.85, 0.2 + 0.2 * (S.poolGlow || 0));
-  poolAssemblies.forEach((a) => { a.material.color.setHSL(0.56, 1, 0.5 + 0.15 * (S.poolGlow || 0)); });
+  poolWater.material.color.setHSL(0.58, 0.85, 0.22 + 0.18 * (S.poolGlow || 0));
+  poolAssemblies.forEach((a) => { a.material.color.setHSL(0.56, 1, 0.5 + 0.16 * (S.poolGlow || 0)); });
   scaleBeam.rotation.z = S.scaleTilt || 0;
   scalePellet.material.color.setHSL(0.13, 1, 0.45 + 0.25 * (S.pelletGlow || 0));
-  sunDisc.position.set(26, 22, S.sunZ ?? -180);
+  sunDisc.position.set(60, 55, S.sunZ ?? -180);
   clouds.forEach((c, i) => { c.position.x = c.userData.x0 + Math.sin(f * 0.002 + i) * 18; });
   waterU.t.value = f / 30;
 }
