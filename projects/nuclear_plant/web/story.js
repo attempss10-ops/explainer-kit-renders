@@ -26,15 +26,15 @@ const CAMK = [
   { f: 322, pos: [8.5, 5.2, 9.5], look: [1.5, 4.2, -1], fov: 45 },
   { f: 388, pos: [8, 5, 10], look: [2.5, 4.5, -1.5], fov: 45 },
   { f: 454, pos: [16, 8.5, 11], look: [23, 3, -6], fov: 48 },
-  { f: 505, pos: [6, 7, 7], look: [26, 2.6, -6], fov: 48 },
-  { f: 549, pos: [10, 7.5, 8], look: [34, 3, -11], fov: 48 },
+  { f: 505, pos: [9.5, 6.8, 8], look: [20, 3, -6], fov: 50 },
+  { f: 549, pos: [16, 7, 10], look: [33, 3.2, -1], fov: 49 },
   { f: 582, pos: [4, 15, -6], look: [-28, 16, -34], fov: 49 },
   { f: 640, pos: [18, 18, 4], look: [-28, 16, -34], fov: 47 },
   { f: 693, pos: [14, 9, 17], look: [0, 7, 0], fov: 47 },
   { f: 740, pos: [7.5, 6.2, 9.5], look: [0, 5.2, 0], fov: 44 },
   { f: 793, pos: [8.5, 6, 10.5], look: [0, 5, 0], fov: 45 },
-  { f: 813, pos: [17, 7.5, 23], look: [8, 3, 14], fov: 47 },
-  { f: 888, pos: [19, 9.5, 27], look: [0, 8, 0], fov: 48 },
+  { f: 813, pos: [18, 5.4, 33.5], look: [8.5, 2, 17], fov: 47 },
+  { f: 888, pos: [21, 8.5, 34], look: [2, 7, 4], fov: 49 },
   { f: 944, pos: [-7, 7.5, 21], look: [-16, 3, 6], fov: 46 },
   { f: 1021, pos: [-9, 5.2, 15], look: [-16, 2.6, 6], fov: 44 },
   { f: 1079, pos: [-6, 5.2, 25], look: [-16, 2.2, 18], fov: 46 },
@@ -66,11 +66,14 @@ export const worldAt = (f) => {
   W.iconMagnet = ramp(f, 278, 291) * (1 - ramp(f, 300, 322));
   W.primaryFlow = ramp(f, 322, 427);
   W.steam = ramp(f, 474, 505);
-  W.turbineA = Math.max(0, f - 505) * 0.55;
+  W.turbineA = Math.max(0, f - 505) * 0.42;
   W.powerOn = ramp(f, 537, 560);
   W.cool = ramp(f, 582, 659);
   W.rodDrop = smooth(ramp(f, 740, 780));
-  W.pumpA = Math.max(0, f - 824) * 0.5;
+  W.pumpA = Math.max(0, f - 813) * 0.62;
+  W.fanA = Math.max(0, f - 820) * 0.85;
+  W.backupOn = ramp(f, 813, 845);
+  W.backupFlow = ramp(f, 824, 860);
   W.poolGlow = ramp(f, 944, 1021) * (0.75 + 0.25 * Math.sin(f * 0.12));
   W.scaleTilt = -0.3 * (1 - smooth(ramp(f, 1126, 1146)));
   W.pelletGlow = ramp(f, 1126, 1146);
@@ -95,8 +98,8 @@ export const actorsAt = (f, T) => {
     eng({ expr: f >= 427 ? 'smile' : 'puzzled', look: -0.45, facing: -1, headTilt: 4, R: 'point' }, [5.4, 0, 3.4]);
     ins({ expr: f >= 427 ? 'relief' : 'puzzled', look: 0.4, facing: 1, headTilt: 4, L: f >= 217 ? 'point' : 'hang' }, [-4.6, 0, 3.2]);
   } else if (f < 582) {
-    eng({ expr: f >= 549 ? 'smile' : 'duty', look: 0.5, facing: 1, headTilt: 3, R: 'point' }, [16.5, 0, 3.6]);
-    ins({ expr: f >= 549 ? 'relief' : 'duty', look: -0.4, facing: -1, headTilt: 3 }, [29, 0, 3.4]);
+    eng({ expr: f >= 549 ? 'smile' : 'duty', look: 0.5, facing: 1, headTilt: 3, R: 'point' }, [14.8, 0, 1.8]);
+    ins({ expr: f >= 549 ? 'relief' : 'duty', look: -0.4, facing: -1, headTilt: 3 }, [30.5, 0, 2.6]);
   } else if (f < 693) {
     eng({ expr: 'duty', look: -0.3, facing: -1, headTilt: 9, R: 'point' }, [-18, 0, -19]);
     ins({ expr: 'duty', look: 0.3, facing: 1, headTilt: 9 }, [-36, 0, -21]);
@@ -104,8 +107,8 @@ export const actorsAt = (f, T) => {
     eng({ expr: f >= 780 ? 'relief' : 'worried', look: -0.5, facing: -1, headTilt: 5, R: f >= 780 ? 'up' : 'point' }, [4.2, 0, 5.2]);
     ins({ expr: f >= 780 ? 'relief' : 'gasp', look: 0.4, facing: 1, headTilt: 5 }, [-4.4, 0, 5.0]);
   } else if (f < 944) {
-    eng({ expr: 'smile', look: -0.45, facing: -1, headTilt: 3, R: 'point' }, [4.5, 0, 21.5]);
-    ins({ expr: 'duty', look: 0.4, facing: 1, headTilt: 3 }, [14, 0, 21]);
+    eng({ expr: 'smile', look: -0.45, facing: -1, headTilt: 3, R: 'point' }, [11, 0, 24.8]);
+    ins({ expr: 'duty', look: 0.4, facing: 1, headTilt: 3, L: 'point' }, [14.5, 0, 22.9]);
   } else if (f < 1079) {
     eng({ expr: f >= 1021 ? 'smile' : 'duty', look: 0.4, facing: 1, headTilt: 7, stoop: 0.3, R: 'point' }, [-11, 0, 11.8]);
     ins({ expr: f >= 1021 ? 'relief' : 'duty', look: -0.4, facing: -1, headTilt: 7, stoop: 0.3 }, [-21, 0, 11.6]);

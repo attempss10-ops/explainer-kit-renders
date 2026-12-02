@@ -227,7 +227,7 @@ let iconFire, iconSteam, iconMagnet;
 }
 
 // ===== turbine hall (east): long rectangle, horizontal shaft line, condenser =====
-let shaft; const yardLamps = [];
+let shaft; const yardLamps = []; const steamJet = []; const genLamps = [];
 {
   const g = new THREE.Group(); g.position.set(23, 0, -6); env.add(g);
   add(tbox(36, 0.35, 15, 3), concreteM, 0, 0.17, 0, g, { cast: false });
@@ -237,10 +237,39 @@ let shaft; const yardLamps = [];
   add(tbox(36, 0.4, 8, 3), roofM, 0, 7.7, -3.5, g); // partial roof
   shaft = new THREE.Group(); shaft.position.set(0, 2.6, 0); g.add(shaft);
   const seg = (x, r, len, m) => { const c = add(new THREE.CylinderGeometry(r, r, len, 18), m, x, 0, 0, shaft); c.rotation.z = Math.PI / 2; return c; };
-  seg(-10, 0.75, 4.5, mat('#3d5a74')); seg(-4.5, 1.0, 5.5, mat('#466b87')); seg(2.5, 1.25, 6.5, mat('#527b99')); // HP/IP/LP turbines
-  for (let i = 0; i < 7; i++) { const bl = add(box(0.16, 2.1 - i * 0.12, 0.3), mat('#c8d4de'), -11.5 + i * 2.2, 0, 0, shaft, { cast: false }); }
+  seg(0, 0.3, 30, steelD); // common shaft line
+  for (const bx of [-13, -1, 7, 13]) add(tbox(1.1, 2.2, 1.6, 1), steelD, bx, 1.1, 0, g); // bearing pedestals
+  // Cutaway casings (back half shells) reveal rotor blade rows; stator rows stay fixed to the casing.
+  const bladeM = mat('#d7e3ee'), markerM = mat('#ff7b3b');
+  const casing = (x, r, len, m) => {
+    const shellM = m.clone(); shellM.side = THREE.DoubleSide;
+    const sh = add(new THREE.CylinderGeometry(r, r, len, 24, 1, true, Math.PI / 2, Math.PI), shellM, x, 2.6, 0, g); sh.rotation.z = Math.PI / 2;
+    for (const ex of [x - len / 2, x + len / 2]) { const ring = add(new THREE.TorusGeometry(r, 0.09, 8, 28), steelD, ex, 2.6, 0, g, { cast: false }); ring.rotation.y = Math.PI / 2; }
+  };
+  const stage = (x, rDisc, rTip) => {
+    seg(x, rDisc, 0.24, mat('#8fa9bd'));
+    for (let k = 0; k < 12; k++) {
+      const hold = new THREE.Group(); hold.position.set(x, 0, 0); hold.rotation.x = k * Math.PI / 6; shaft.add(hold);
+      const bl = add(box(0.16, rTip - rDisc + 0.18, 0.34), k === 0 ? markerM : bladeM, 0, (rDisc + rTip) / 2, 0, hold, { cast: false }); bl.rotation.y = 0.5;
+    }
+  };
+  const stator = (x, rDisc, rTip) => {
+    for (let k = 0; k < 12; k++) {
+      const hold = new THREE.Group(); hold.position.set(x, 2.6, 0); hold.rotation.x = k * Math.PI / 6 + 0.26; g.add(hold);
+      const vn = add(box(0.1, rTip - rDisc + 0.1, 0.26), mat('#9fb2c2'), 0, (rDisc + rTip) / 2, 0, hold, { cast: false }); vn.rotation.y = -0.5;
+    }
+  };
+  casing(-9.2, 1.28, 5.4, mat('#3d5a74')); casing(-3, 1.5, 5.4, mat('#466b87')); casing(3.4, 1.85, 6.4, mat('#527b99'));
+  stage(-11, 0.55, 1.08); stage(-9.2, 0.58, 1.12); stage(-7.4, 0.62, 1.16); // HP rotor rows
+  stage(-5, 0.66, 1.28); stage(-3, 0.7, 1.34); stage(-1, 0.74, 1.4); // IP rotor rows
+  stage(1.2, 0.8, 1.58); stage(3.4, 0.85, 1.66); stage(5.6, 0.9, 1.74); // LP rotor rows
+  stator(-10.1, 0.55, 1.08); stator(-8.3, 0.58, 1.12); stator(-4, 0.66, 1.28); stator(-2, 0.7, 1.34); stator(2.3, 0.8, 1.58); stator(4.5, 0.85, 1.66);
+  seg(6.9, 0.85, 0.35, steelD); add(box(0.2, 0.35, 0.35), markerM, 6.9, 0.85, 0, shaft, { cast: false }); // coupling + rotation marker
   seg(9.5, 1.35, 6, mat('#e2574c')); // generator
   seg(14, 0.6, 2.4, steelD); // exciter
+  add(tbox(2.2, 0.7, 1.2, 1), steelD, 9.5, 4.25, 0, g); // generator terminal box
+  for (let i = 0; i < 3; i++) { const lamp = add(new THREE.SphereGeometry(0.16, 10, 8), new THREE.MeshBasicMaterial({ color: '#5a6672' }), 8.8 + i * 0.7, 4.7, 0.4, g, { cast: false }); lamp.userData.ndSkip = true; genLamps.push(lamp); }
+  for (let i = 0; i < 8; i++) { const p = puff(); p.userData.seed = i / 8; steamJet.push(p); }
   add(tbox(9, 1.8, 4.5, 2), steelD, 2.5, 0.9, 0, g); // condenser under LP turbine
   add(tbox(5, 2.2, 3, 1.5), mat('#7fb3d5'), -13, 1.1, 3.5, g); // feedwater heaters
   pipe(-16, 6.5, 0, -9, 3.6, 0, 0.22, bluePipeM, g); // steam inlet from SGs
@@ -288,20 +317,45 @@ let poolWater; const poolAssemblies = [];
 }
 
 // ===== diesel building + tanks (south yard) =====
-const pumpWheels = []; const exhaust = [];
+const pumpImpellers = []; const radFans = []; const backupLamps = []; const backupFlowDots = []; const exhaust = [];
 {
   const g = new THREE.Group(); g.position.set(9, 0, 17); env.add(g);
   add(tbox(13, 0.35, 8, 3), concreteM, 0, 0.17, 0, g, { cast: false });
   add(tbox(13, 4.6, 0.5, 3), hallM, 0, 2.3, -4, g); add(tbox(0.5, 4.6, 8, 3), hallM, -6.5, 2.3, 0, g); add(tbox(0.5, 4.6, 8, 3), hallM, 6.5, 2.3, 0, g);
-  add(tbox(13, 0.35, 8, 3), roofM, 0, 4.8, 0, g);
-  for (const gx of [-3.4, 1.2]) {
-    add(tbox(3.2, 1.7, 1.9, 1), mat('#f39c12'), gx, 1.05, -1.2, g);
-    add(new THREE.CylinderGeometry(0.14, 0.14, 2.6, 8), steelD, gx + 1.1, 3.2, -1.2, g);
-    const wheel = new THREE.Group(); wheel.position.set(gx - 1.8, 1.05, -1.2); g.add(wheel);
-    for (let i = 0; i < 4; i++) { const sp = add(box(0.09, 1.5, 0.07), steelD, 0, 0, 0, wheel, { cast: false }); sp.rotation.z = i * Math.PI / 4; }
-    pumpWheels.push(wheel);
+  add(tbox(13, 0.35, 3.2, 3), roofM, 0, 4.8, -2.4, g); // partial roof: south side open so the sets read from the yard
+  // Diesel generator skids: radiator + spinning fan (south face), engine, alternator, exhaust, panel lamps.
+  for (const gx of [-3.6, 1.4]) {
+    add(tbox(2.6, 0.25, 5.4, 1), steelD, gx, 0.32, 0.2, g);
+    add(tbox(2.2, 2.2, 0.25, 1), mat('#4c5a66'), gx, 1.5, 2.6, g); // radiator
+    const ring = add(new THREE.TorusGeometry(1.02, 0.07, 8, 24), steelD, gx, 1.5, 2.78, g, { cast: false });
+    const fan = new THREE.Group(); fan.position.set(gx, 1.5, 2.8); g.add(fan);
+    add(new THREE.CylinderGeometry(0.22, 0.22, 0.18, 12), steelD, 0, 0, 0, fan, { cast: false }).rotation.x = Math.PI / 2;
+    for (let i = 0; i < 6; i++) { const hold = new THREE.Group(); hold.rotation.z = i * Math.PI / 3; fan.add(hold); const fb = add(box(0.3, 1.7, 0.08), i === 0 ? mat('#ff7b3b') : mat('#c8d4de'), 0, 0, 0, hold, { cast: false }); fb.rotation.y = 0.45; }
+    radFans.push(fan);
+    add(tbox(1.7, 1.4, 2.2, 1), mat('#f39c12'), gx, 1.1, 0.9, g); // engine block
+    add(tbox(1.2, 0.35, 1.6, 1), mat('#d98a1f'), gx, 1.95, 0.9, g);
+    const alt = add(new THREE.CylinderGeometry(0.75, 0.75, 1.6, 16), mat('#b8c6d4'), gx, 1.15, -1.5, g); alt.rotation.x = Math.PI / 2; // alternator
+    add(new THREE.CylinderGeometry(0.14, 0.14, 2.4, 8), steelD, gx + 0.6, 3.1, -0.2, g); // exhaust stack
+    const sil = add(new THREE.CylinderGeometry(0.22, 0.22, 1.1, 10), steelD, gx + 0.6, 2.1, -0.2, g); sil.rotation.z = Math.PI / 2;
+    add(tbox(0.9, 1.2, 0.18, 1), steelD, gx + 1.3, 1.3, 1.9, g); // control panel
+    for (let i = 0; i < 3; i++) { const lamp = add(new THREE.SphereGeometry(0.11, 8, 7), new THREE.MeshBasicMaterial({ color: '#5a6672' }), gx + 1.05 + i * 0.26, 1.65, 2.02, g, { cast: false }); lamp.userData.ndSkip = true; backupLamps.push(lamp); }
   }
-  for (let i = 0; i < 5; i++) { const p = puff('#cfd6dd'); p.userData.seed = i / 5; exhaust.push(p); }
+  // Backup centrifugal pumps in the yard: cutaway volute, spinning impeller, motor, discharge toward containment.
+  for (const px of [-5.0, 5.0]) {
+    const pg = new THREE.Group(); pg.position.set(px, 0, 3.6); g.add(pg);
+    add(tbox(2.2, 0.25, 1.7, 1), steelD, 0, 0.3, 0, pg);
+    const vol = add(new THREE.TorusGeometry(0.78, 0.22, 10, 24), mat('#3a7bd5'), 0, 1.05, 0.35, pg);
+    add(new THREE.CylinderGeometry(0.82, 0.82, 0.3, 20), mat('#2f6cb8'), 0, 1.05, 0.12, pg).rotation.x = Math.PI / 2;
+    const imp = new THREE.Group(); imp.position.set(0, 1.05, 0.42); pg.add(imp);
+    add(new THREE.CylinderGeometry(0.16, 0.16, 0.16, 10), steelD, 0, 0, 0, imp, { cast: false }).rotation.x = Math.PI / 2;
+    for (let i = 0; i < 6; i++) { const hold = new THREE.Group(); hold.rotation.z = i * Math.PI / 3; imp.add(hold); const vn = add(box(0.15, 1.25, 0.1), i === 0 ? mat('#ff7b3b') : mat('#d7e3ee'), 0, 0.28, 0, hold, { cast: false }); vn.rotation.z = 0.35; }
+    pumpImpellers.push(imp);
+    const mot = add(new THREE.CylinderGeometry(0.55, 0.55, 1.3, 14), mat('#5b7a99'), 0, 1.05, -0.75, pg); mot.rotation.x = Math.PI / 2;
+    pipe(px, 1.75, 3.9, -8, 0.8, -12, 0.16, bluePipeM, g); // discharge toward containment
+    pipe(3.2, 0.8, 2.6, px, 0.8, 3.4, 0.14, bluePipeM, g); // suction from tanks
+  }
+  for (let i = 0; i < 6; i++) { const p = puff('#cfd6dd'); p.userData.seed = i / 6; exhaust.push(p); }
+  for (let i = 0; i < 6; i++) { const d = puff('#7fd0ff'); d.userData.seed = i / 6; backupFlowDots.push(d); }
   for (const tx of [5.2, 7.6]) { add(new THREE.CylinderGeometry(1.1, 1.1, 2.6, 16), mat('#7fb3d5'), tx - 2, 1.3, 2.6, g); }
   pipe(-3, 0.8, -1, -8, 0.8, -12, 0.16, bluePipeM, g); // backup feed toward containment
 }
@@ -348,6 +402,15 @@ function worldState(S, f) {
     p.material.opacity = (S.steam || 0) * (1 - t) * 0.75; p.visible = p.material.opacity > 0.03;
   });
   shaft.rotation.x = S.turbineA || 0;
+  steamJet.forEach((p) => {
+    const t = (f * 0.03 + p.userData.seed) % 1;
+    const pts = [[7, 6.5, -6], [14, 3.8, -6], [20, 2.6, -6], [27, 2.6, -6]];
+    const seg = Math.min(2, Math.floor(t * 3)), lt = t * 3 - seg;
+    p.position.set(pts[seg][0] + (pts[seg + 1][0] - pts[seg][0]) * lt, pts[seg][1] + (pts[seg + 1][1] - pts[seg][1]) * lt, pts[seg][2]);
+    p.scale.setScalar(0.22 + t * 0.5);
+    p.material.opacity = (S.steam || 0) * (1 - t * 0.5) * 0.8; p.visible = p.material.opacity > 0.03;
+  });
+  genLamps.forEach((w) => { w.material.color.set((S.powerOn || 0) > 0.5 ? '#ffd93b' : '#5a6672'); });
   yardLamps.forEach((w) => { w.material.color.set((S.powerOn || 0) > 0.5 ? '#ffd93b' : '#5a6672'); });
   plume.forEach((p) => {
     const t = (f * 0.014 + p.userData.seed) % 1;
@@ -357,12 +420,23 @@ function worldState(S, f) {
   });
   rodGroup.position.y = 6.1 - (S.rodDrop || 0) * 1.7;
   beacon.material.color.set((S.rodDrop || 0) > 0.6 ? '#57d977' : ((f % 40) < 20 ? '#ff5544' : '#7a2018'));
-  pumpWheels.forEach((w) => { w.rotation.z = S.pumpA || 0; });
+  pumpImpellers.forEach((w) => { w.rotation.z = -(S.pumpA || 0); });
+  radFans.forEach((w) => { w.rotation.z = S.fanA || 0; });
+  backupLamps.forEach((w) => { w.material.color.set((S.backupOn || 0) > 0.5 ? '#57d977' : '#5a6672'); });
+  backupFlowDots.forEach((d, i) => {
+    const t = (f * 0.012 + d.userData.seed) % 1;
+    const sx = i % 2 ? 14 : 4;
+    const pts = [[sx, 1.75, 20.4], [sx * 0.4, 0.9, 12], [1, 0.8, 5]];
+    const seg = Math.min(1, Math.floor(t * 2)), lt = t * 2 - seg;
+    d.position.set(pts[seg][0] + (pts[seg + 1][0] - pts[seg][0]) * lt, pts[seg][1] + (pts[seg + 1][1] - pts[seg][1]) * lt, pts[seg][2] + (pts[seg + 1][2] - pts[seg][2]) * lt);
+    d.scale.setScalar(0.16);
+    d.material.opacity = (S.backupFlow || 0) * 0.95; d.visible = d.material.opacity > 0.03;
+  });
   exhaust.forEach((p, i) => {
     const t = (f * 0.025 + p.userData.seed) % 1;
-    p.position.set(7.3 + (i % 2) * 4.6, 4.6 + t * 2.2, 15.8);
+    p.position.set(6 + (i % 2) * 5, 4.4 + t * 2.2, 16.8);
     p.scale.setScalar(0.2 + t * 0.55);
-    p.material.opacity = f > 836 ? (1 - t) * 0.55 : 0; p.visible = p.material.opacity > 0.03;
+    p.material.opacity = (S.backupOn || 0) * (1 - t) * 0.55; p.visible = p.material.opacity > 0.03;
   });
   poolWater.material.color.setHSL(0.58, 0.85, 0.22 + 0.18 * (S.poolGlow || 0));
   poolAssemblies.forEach((a) => { a.material.color.setHSL(0.56, 1, 0.5 + 0.16 * (S.poolGlow || 0)); });
