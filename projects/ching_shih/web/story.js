@@ -69,8 +69,9 @@ const KEYS = [
   { f: 1345, pos: [258, 6, 15], look: [278, 2.8, -1], fov: 52 },
   { f: 1372, pos: [279.5, 3.8, 8.8], look: [285, 2.5, 0.6], fov: 50 },
   { f: 1455, pos: [279.5, 3.8, 9.6], look: [285.5, 2.3, 0.6], fov: 50 },
-  { f: 1499, pos: [277, 4.4, 11.5], look: [285, 2.6, -1], fov: 51 },
-  { f: 1557, pos: [262, 7, 17], look: [240, 3.2, -3], fov: 53 },
+  { f: 1499, pos: [278, 4.2, 11], look: [285, 2.6, 0], fov: 51 },
+  { f: 1545, pos: [278, 4.2, 11], look: [285, 2.6, 0], fov: 51 },
+  { f: 1560, pos: [270, 5.5, 14], look: [262, 3, -2], fov: 53 },
   { f: 1620, pos: [150, 12, 26], look: [60, 3.4, -4], fov: 55 },
   { f: 1697, ...OPEN },
 ];
@@ -207,7 +208,7 @@ export const actorsAt = (f, T) => {
         x, y: DECKY + 0.05, z: 0.4 + i * 0.55, s: 1.0, tint, order: 3, ground: DECKY + 0.05 });
     }
   }
-  if (f >= 1330 && f < 1560) { // shore: amnesty paper, chest kept, retire
+  if (f >= 1330 && f < 1565) { // shore: amnesty paper, chest kept, retire
     const paper = f >= 1369, loot = f >= 1452;
     out.push({ key: 'shore' + (loot ? 'l' : paper ? 'p' : 'n') + (blinkAt(f, 7) > 0 ? 'b' : ''), draw: (p) => {
       T.poseFront(p, OFFICIAL, { at: [-150, 0], expr0: paper ? 'neutral' : 'stern', look: 0.35, blink: blinkAt(f, 61), seed: 61, facing: 1,
