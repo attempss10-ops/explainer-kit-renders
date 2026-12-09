@@ -680,7 +680,26 @@ function worldState(S, f) {
     // stays well outside the box.
     surgeWall.position.set(lerp(55, 32, sk), 13 - sk * 2, lerp(-55, -22, sk));
     surgeWall2.position.set(lerp(70, 40, sk), 9 - sk, lerp(-50, -20, sk));
+    // Wash churn (QC fix 2026-12-09): once the wall has fully arrived, the
+    // engulfed frame is a flat brown mass that renders pixel-identical for
+    // 15+ frames (ffmpeg freeze spans f854-921). A slow ±0.3 m pulse along
+    // the advance axis keeps the mass roiling. Gated to f850-925, so no
+    // other frame changes.
+    if (sk >= 1 && f >= 850 && f < 925) {
+      const pulse = 0.3 * Math.sin(f * 0.11);
+      surgeWall.position.z += pulse; surgeWall2.position.z += pulse * 0.8;
+    }
     Mpomp.surge.opacity = Math.min(1, 0.5 + 0.7 * sk); Mpomp.surge2.opacity = Math.min(1, 0.5 + 0.7 * sk); // near-opaque from sk=0.5: at 0.675 the trees/horizon showed through and the wall read as flat sky
+    // Wash breathing (QC fix 2026-12-09): with the wall fully arrived the
+    // engulfed frame is a near-uniform brown field — the camera float and
+    // the z-pulse only lift the frame-to-frame mean diff to ~0.22, still
+    // under ffmpeg's freeze threshold. A slow ±8% opacity breath makes the
+    // whole mass churn visibly. Gated to f850-925, so no other frame changes.
+    if (sk >= 1 && f >= 850 && f < 925) {
+      const br = 0.08 * (0.5 + 0.5 * Math.sin(f * 0.11));
+      Mpomp.surge.opacity = Math.min(1, Mpomp.surge.opacity - br);
+      Mpomp.surge2.opacity = Math.min(1, Mpomp.surge2.opacity - br);
+    }
     surgeWall.visible = surgeWall2.visible = sk > 0.01;
   }
   for (const c of clouds) c.visible = sc !== 'room';

@@ -110,8 +110,37 @@ export const camAt = (f) => {
     const t = smooth((f - KEYS[i].f) / (KEYS[i + 1].f - KEYS[i].f)), a = KEYS[i], b = KEYS[i + 1];
     c = { pos: lerp3(a.pos, b.pos, t), look: lerp3(a.look, b.look, t), fov: lerp(a.fov, b.fov, t), roll: 0 };
   }
+  // Hold drift + idle sway (QC fix 2026-12-09): the four static holds
+  // (P2 tail, P3, P4, surge wash) rendered pixel-identical frames for 15+
+  // frames — 9 ffmpeg freeze spans, 188 zero-diff frames in the first full
+  // render, while #1 space had 0 spans and 0 zero-diff frames. A slow
+  // 3.5 cm camera float (plus a small head/torso sway on the actors, see
+  // swayAt in actorsAt) keeps the frame alive without reading as shake.
+  // Gated to the holds only: the envelope is exactly 0 elsewhere, so
+  // already-rendered frames outside the windows are pixel-identical to
+  // before and the f1009 loop-back frame stays byte-identical to f0.
+  const d = driftAt(f);
+  c.pos = [c.pos[0] + d[0], c.pos[1] + d[1], c.pos[2] + d[2]];
   return c;
 };
+
+// ---- hold windows shared by the camera drift and the actor sway ----
+const HOLD_W = [[185, 245], [255, 370], [400, 505], [850, 925]];
+const holdAmp = (f) => {
+  let a = 0;
+  for (const [x, y] of HOLD_W) if (f >= x && f <= y) a = Math.max(a, smooth(Math.min((f - x) / 15, (y - f) / 15, 1)));
+  return a;
+};
+const driftAt = (f) => {
+  // The wash window gets a 1.8x boost: the engulfed frame is a near-uniform
+  // brown field, so the base 5 cm float only lifts its frame-to-frame mean
+  // diff to ~0.22, under ffmpeg's freeze threshold. A 9 cm slow float
+  // there has no fixed reference to read as shake against.
+  const wash = (f >= 850 && f < 925) ? 1.8 : 1;
+  const a = holdAmp(f) * 0.05 * wash; // metres, ~5 cm max (~9 cm in the wash)
+  return [a * Math.sin(f * 0.13), a * 0.6 * Math.sin(f * 0.17 + 1.3), a * Math.cos(f * 0.11 + 0.6)];
+};
+const swayAt = (f, seed) => holdAmp(f) * (Math.sin(f * 0.11 + seed * 1.7) + 0.5 * Math.sin(f * 0.29 + seed * 2.3));
 
 // ---------- lens ----------
 // NOTE: the loop-back (f>=991) returns to the OPEN framing, so it MUST use the
@@ -218,59 +247,59 @@ export const actorsAt = (f, T) => {
   // ---- HERO ----
   if (f < 253) { // P1-P2: at the kerb, watching the eruption and the two directions
     const erupted = f >= 40, pointingSea = f >= 231;
-    out.push({ key: 'heroWest' + (pointingSea ? 'sea' : erupted ? 'watch' : 'idle') + (blinkAt(f, 7) > 0 ? 'b' : ''),
+    out.push({ key: 'heroWest' + (pointingSea ? 'sea' : erupted ? 'watch' : 'idle') + (blinkAt(f, 7) > 0 ? 'b' : '') + 's' + f,
       draw: (p) => T.poseFront(p, HERO, { expr0: erupted ? (pointingSea ? 'shock' : 'nervous') : 'neutral',
         look: pointingSea ? -0.35 : 0.3, blink: blinkAt(f, 7), seed: 7, facing: pointingSea ? -1 : 1,
-        headTilt: erupted ? -4 : 0,
+        headTilt: (erupted ? -4 : 0) + swayAt(f, 7) * 2, tilt: swayAt(f, 7),
         L: 'hang',
         R: pointingSea ? 'point' : (erupted ? 'up' : 'hang') }), // R 'up' = hand shading the eyes (the rig's 'cheek' draws behind the head and never shows)
       x: -52, y: 0.18, z: -10.2, s: 0.78, tint, order: 3, ground: 0.18 });
   } else if (f < 383) { // P3: the question — palms-up shrug at the kerb
     const shrug = f >= 276, pointing = f >= 347;
-    out.push({ key: 'heroAsk' + (pointing ? 'point' : shrug ? 'shrug' : 'idle') + (blinkAt(f, 7) > 0 ? 'b' : ''),
+    out.push({ key: 'heroAsk' + (pointing ? 'point' : shrug ? 'shrug' : 'idle') + (blinkAt(f, 7) > 0 ? 'b' : '') + 's' + f,
       draw: (p) => T.poseFront(p, HERO, { expr0: pointing ? 'shock' : (shrug ? 'nervous' : 'neutral'),
-        look: pointing ? 0.3 : 0, blink: blinkAt(f, 7), seed: 7, facing: 1, headTilt: shrug ? 8 : 0,
+        look: pointing ? 0.3 : 0, blink: blinkAt(f, 7), seed: 7, facing: 1, headTilt: (shrug ? 8 : 0) + swayAt(f, 7) * 2, tilt: swayAt(f, 7),
         L: pointing ? 'hang' : (shrug ? 'up' : 'hang'),
         R: pointing ? 'point' : (shrug ? 'up' : 'hang') }),
       x: -54, y: 0.18, z: -10.2, s: 0.78, tint, order: 3, ground: 0.18 });
   } else if (f < 546) { // P4-P5: under domus A's eave — points at the roof, then the snap
     const snap = f >= 513, shielding = f >= 429 && !snap, pointing = f >= 414 && !shielding;
-    out.push({ key: 'heroRoof' + (snap ? 'snap' : shielding ? 'roof' : pointing ? 'point' : 'idle') + (blinkAt(f, 7) > 0 ? 'b' : ''),
+    out.push({ key: 'heroRoof' + (snap ? 'snap' : shielding ? 'roof' : pointing ? 'point' : 'idle') + (blinkAt(f, 7) > 0 ? 'b' : '') + 's' + f,
       draw: (p) => T.poseFront(p, HERO, { expr0: snap ? 'stern' : shielding ? 'nervous' : 'smile',
-        look: snap ? 0.2 : 0.35, blink: blinkAt(f, 7), seed: 7, facing: 1, headTilt: snap ? -3 : 2,
+        look: snap ? 0.2 : 0.35, blink: blinkAt(f, 7), seed: 7, facing: 1, headTilt: (snap ? -3 : 2) + swayAt(f, 7) * 2, tilt: swayAt(f, 7),
         L: snap ? 'hang' : (shielding ? 'holdUp' : 'hang'),
         R: snap ? 'push' : shielding ? 'holdUp' : (pointing ? 'point' : 'hang') }),
       x: -40, y: 0.18, z: -11.5, s: 0.78, tint, order: 3, ground: 0.18 });
   } else if (f < 650) { // P6: bracing under domus B's sagging beam, then shielding from the fall
     const collapsed = f >= 597, bracing = f >= 551 && !collapsed;
-    out.push({ key: 'heroBrace' + (collapsed ? 'fall' : bracing ? 'brace' : 'watch') + (blinkAt(f, 7) > 0 ? 'b' : ''),
+    out.push({ key: 'heroBrace' + (collapsed ? 'fall' : bracing ? 'brace' : 'watch') + (blinkAt(f, 7) > 0 ? 'b' : '') + 's' + f,
       draw: (p) => {
         if (bracing || collapsed) drawBeam(p); // the beam the hands land on
         T.poseFront(p, HERO, { expr0: collapsed ? 'shock' : 'nervous',
           look: collapsed ? -0.3 : 0.35, blink: collapsed ? 0 : blinkAt(f, 7), seed: 7, facing: 1,
-          headTilt: collapsed ? -4 : 3, tilt: collapsed ? -3 : 0,
+          headTilt: (collapsed ? -4 : 3) + swayAt(f, 7) * 2, tilt: (collapsed ? -3 : 0) + swayAt(f, 7),
           L: collapsed ? { kind: 'reach', t: [225, 340] } : (bracing ? { kind: 'grab', t: [160, 480] } : 'hang'),
           R: collapsed ? { kind: 'reach', t: [375, 340] } : (bracing ? { kind: 'grab', t: [440, 480] } : 'hang') });
       },
       x: -18, y: 0.18, z: -11, s: 0.78, tint, order: 3, ground: 0.18 });
   } else if (f < 722) { // P6 tail: hero watches the people outside from the forum edge
-    out.push({ key: 'heroOut' + (f >= 678 ? 'flinch' : 'watch') + (blinkAt(f, 7) > 0 ? 'b' : ''),
+    out.push({ key: 'heroOut' + (f >= 678 ? 'flinch' : 'watch') + (blinkAt(f, 7) > 0 ? 'b' : '') + 's' + f,
       draw: (p) => T.poseFront(p, HERO, { expr0: f >= 678 ? 'shock' : 'nervous', look: -0.35, blink: blinkAt(f, 7), seed: 7,
-        facing: -1, headTilt: f >= 678 ? -3 : 0, L: 'hang',
+        facing: -1, headTilt: (f >= 678 ? -3 : 0) + swayAt(f, 7) * 2, tilt: swayAt(f, 7), L: 'hang',
         R: f >= 678 ? { kind: 'reach', t: [375, 340] } : 'hang' }), // reach = hand beside the head ('cheek' draws behind the head and never shows)
       x: 7, y: 0.18, z: -10, s: 0.78, tint, order: 3, ground: 0.18 });
   } else if (f < 940) { // P7-P8: hero shields his face as the wall engulfs the forum (moved east with the f721-728 whip)
     const gone = f >= 917; // the wall wash hides the living from here on
-    out.push({ key: 'heroSurge' + (gone ? 'gone' : 'shield') + (blinkAt(f, 7) > 0 ? 'b' : ''),
+    out.push({ key: 'heroSurge' + (gone ? 'gone' : 'shield') + (blinkAt(f, 7) > 0 ? 'b' : '') + 's' + f,
       draw: (p) => T.poseFront(p, HERO, { expr0: 'pained', look: -0.3, blink: 0, seed: 7, facing: 1,
-        headTilt: -4, tilt: -3,
+        headTilt: -4 + swayAt(f, 7) * 2, tilt: -3 + swayAt(f, 7),
         L: { kind: 'reach', t: [225, 340] }, R: { kind: 'reach', t: [375, 340] } }),
       x: 28, y: 0.18, z: -11, s: 0.78, tint, order: 3, ground: 0.18,
       alpha: gone ? Math.max(0, 1 - (f - 917) / 15) : 1 });
   } else if (f >= 991) { // LOOP-BACK: hero back at the west kerb in his f0 pose (swap masked — the camera has turned away from the forum by f991)
-    out.push({ key: 'heroLoop' + (blinkAt(f, 7) > 0 ? 'b' : ''),
+    out.push({ key: 'heroLoop' + (blinkAt(f, 7) > 0 ? 'b' : '') + 's' + f,
       draw: (p) => T.poseFront(p, HERO, { expr0: 'neutral', look: 0.3, blink: blinkAt(f, 7), seed: 7, facing: 1,
-        headTilt: 0, L: 'hang', R: 'hang' }),
+        headTilt: 0 + swayAt(f, 7) * 2, tilt: swayAt(f, 7), L: 'hang', R: 'hang' }),
       x: -52, y: 0.18, z: -10.2, s: 0.78, tint, order: 3, ground: 0.18 });
   }
   // P9 (f940-990): no living hero — his place is taken by a cast (see below).
@@ -296,20 +325,20 @@ export const actorsAt = (f, T) => {
     // they ran east with the camera whip (f721-728) to the forum; shielding as the wall arrives
     const gone = f >= 917;
     const a = gone ? Math.max(0, 1 - (f - 917) / 15) : 1;
-    out.push({ key: 'wifeSurge' + (gone ? 'gone' : 'shield') + (blinkAt(f, 11) > 0 ? 'b' : ''),
+    out.push({ key: 'wifeSurge' + (gone ? 'gone' : 'shield') + (blinkAt(f, 11) > 0 ? 'b' : '') + 's' + f,
       draw: (p) => T.poseFront(p, WIFE, { expr0: 'pained', look: -0.3, blink: 0, seed: 11, facing: 1,
-        headTilt: -4, tilt: -3,
+        headTilt: -4 + swayAt(f, 11) * 2, tilt: -3 + swayAt(f, 11),
         L: { kind: 'reach', t: [225, 340] }, R: { kind: 'reach', t: [375, 340] } }),
       x: 31, y: 0.18, z: -11.5, s: 0.78, tint, order: 3, ground: 0.18, alpha: a });
-    out.push({ key: 'elderSurge' + (gone ? 'gone' : 'shield') + (blinkAt(f, 13) > 0 ? 'b' : ''),
+    out.push({ key: 'elderSurge' + (gone ? 'gone' : 'shield') + (blinkAt(f, 13) > 0 ? 'b' : '') + 's' + f,
       draw: (p) => T.poseFront(p, ELDER, { expr0: 'pained', look: -0.3, blink: 0, seed: 13, facing: 1,
-        headTilt: -4, tilt: -2,
+        headTilt: -4 + swayAt(f, 13) * 2, tilt: -2 + swayAt(f, 13),
         L: 'push', R: { kind: 'reach', t: [375, 340] } }),
       x: 29.5, y: 0.18, z: -10.5, s: 0.78, tint, order: 3, ground: 0.18, alpha: a });
     // the child fled east with the family — still gripping the wife's tunic from half a step behind her
-    out.push({ key: 'childSurge' + (gone ? 'gone' : 'shield') + (blinkAt(f, 17) > 0 ? 'b' : ''),
+    out.push({ key: 'childSurge' + (gone ? 'gone' : 'shield') + (blinkAt(f, 17) > 0 ? 'b' : '') + 's' + f,
       draw: (p) => T.poseFront(p, CHILD, { expr0: 'pained', look: -0.3, blink: 0, seed: 17, facing: 1,
-        headTilt: -4, tilt: -3,
+        headTilt: -4 + swayAt(f, 17) * 2, tilt: -3 + swayAt(f, 17),
         L: { kind: 'grab', t: [340, 700] }, R: { kind: 'grab', t: [380, 700] } }),
       x: 31, y: 0.18, z: -11.9, s: 0.6, tint, order: 3, ground: 0.18, alpha: a });
   }
