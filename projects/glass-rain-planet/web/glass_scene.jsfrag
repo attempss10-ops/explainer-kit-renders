@@ -1,0 +1,203 @@
+
+// ============================================================================
+// GLASS WORLD (The Planet Where It Rains Glass): one continuous observatory
+// ridge along X with stations in narration order — observatory dome + telescope,
+// globe stands, lander ramp, sea panel, particle display, wind rail, rain
+// contrast, glass storm. The deep-blue planet disc hangs in the sky north-west;
+// the parent star glows low on the eastern horizon.
+// Driven by worldAt fields: planetK, heatK, seaK, particleK, windK, dropK,
+// steamK, glassK. Ground y = 0; actors stand at z ~ -11 on the north strip.
+// ============================================================================
+const glass = new THREE.Group(); scene.add(glass); glass.visible = false;
+// painted canvas textures (own, deterministic)
+const paintPlanet = () => { // deep-blue banded planet: cobalt body, bright equatorial haze band, dark poles
+  const c = document.createElement('canvas'); c.width = 512; c.height = 256; const g = c.getContext('2d');
+  const grd = g.createLinearGradient(0, 0, 0, 256);
+  grd.addColorStop(0, '#0a1a5a'); grd.addColorStop(0.25, '#1a4ad8'); grd.addColorStop(0.42, '#3a7af0');
+  grd.addColorStop(0.5, '#7ab8f8'); grd.addColorStop(0.58, '#3a7af0'); grd.addColorStop(0.75, '#1a4ad8'); grd.addColorStop(1, '#0a1a5a');
+  g.fillStyle = grd; g.fillRect(0, 0, 512, 256);
+  const r = P.rng(7);
+  for (let i = 0; i < 40; i++) { g.fillStyle = `rgba(255,255,255,${0.05 + r() * 0.12})`;
+    g.beginPath(); g.ellipse(r() * 512, 90 + r() * 76, 20 + r() * 50, 3 + r() * 6, 0, 0, 7); g.fill(); }
+  return c;
+};
+const paintEarth = () => { // blue oceans, green-brown continents, white cloud swirls
+  const c = document.createElement('canvas'); c.width = 256; c.height = 128; const g = c.getContext('2d');
+  g.fillStyle = '#2a6ab8'; g.fillRect(0, 0, 256, 128);
+  const r = P.rng(11);
+  for (let i = 0; i < 9; i++) { g.fillStyle = i % 2 ? '#3f7a4a' : '#7a8a4a';
+    g.beginPath(); g.ellipse(r() * 256, r() * 128, 12 + r() * 22, 8 + r() * 14, r() * 3, 0, 7); g.fill(); }
+  for (let i = 0; i < 14; i++) { g.fillStyle = `rgba(255,255,255,${0.35 + r() * 0.4})`;
+    g.beginPath(); g.ellipse(r() * 256, r() * 128, 10 + r() * 26, 2 + r() * 4, 0, 0, 7); g.fill(); }
+  return c;
+};
+const paintSea = () => { // calm blue ocean vista with a sun glint path
+  const c = document.createElement('canvas'); c.width = 512; c.height = 256; const g = c.getContext('2d');
+  const grd = g.createLinearGradient(0, 0, 0, 256);
+  grd.addColorStop(0, '#a8d0f0'); grd.addColorStop(0.35, '#5a9ad8'); grd.addColorStop(1, '#1a4a8a');
+  g.fillStyle = grd; g.fillRect(0, 0, 512, 256);
+  const r = P.rng(21);
+  for (let i = 0; i < 26; i++) { g.fillStyle = `rgba(255,255,255,${0.15 + r() * 0.25})`;
+    g.beginPath(); g.ellipse(r() * 512, 40 + r() * 200, 14 + r() * 40, 2 + r() * 3, 0, 0, 7); g.fill(); }
+  g.fillStyle = 'rgba(255,244,214,0.85)'; g.beginPath(); g.ellipse(256, 128, 60, 10, 0, 0, 7); g.fill(); // sun glint
+  g.fillStyle = 'rgba(255,244,214,0.5)'; g.beginPath(); g.ellipse(256, 150, 90, 7, 0, 0, 7); g.fill();
+  return c;
+};
+const Mglass = {
+  ground: texM(P.dirt(7), 30, 20, '#6a6a78'),
+  walk: toon({ color: '#8a8a96' }),
+  rock: toon({ color: '#4a4a58' }),
+  rockFar: toon({ color: '#6a7a92' }),
+  dome: toon({ color: '#e8e8ee' }),
+  drum: texM(P.plaster(8), 1, 1, '#c8c8d2'),
+  tube: toon({ color: '#8a94a8' }),
+  tubeDark: toon({ color: '#3a3a4a' }),
+  pedestal: toon({ color: '#9a94a8' }),
+  planetMat: new THREE.MeshBasicMaterial({ map: P.tex(paintPlanet()), fog: false }),
+  planetHalo: new THREE.MeshBasicMaterial({ color: '#6aa8f0', transparent: true, opacity: 0.28, fog: false }),
+  earthMat: new THREE.MeshBasicMaterial({ map: P.tex(paintEarth()), fog: false }),
+  planetGlobeMat: new THREE.MeshBasicMaterial({ map: P.tex(paintPlanet()), fog: false }),
+  lander: toon({ color: '#c8c8c8' }),
+  landerDark: toon({ color: '#5a5a64' }),
+  scorch: new THREE.MeshBasicMaterial({ color: '#1a1210', transparent: true, opacity: 0.9 }),
+  heatGlow: new THREE.MeshBasicMaterial({ color: '#ff7a30', transparent: true, opacity: 0 }),
+  seaMat: new THREE.MeshBasicMaterial({ map: P.tex(paintSea()), transparent: true, opacity: 1 }),
+  hazeMat: new THREE.MeshBasicMaterial({ color: '#8ab8d8', transparent: true, opacity: 0 }),
+  frame: toon({ color: '#3a3f4a' }),
+  column: new THREE.MeshBasicMaterial({ color: '#b8d8f0', transparent: true, opacity: 0.28 }),
+  columnBase: toon({ color: '#7a8494' }),
+  shard: new THREE.MeshBasicMaterial({ color: '#cfe8ff', transparent: true, opacity: 0.95 }),
+  shardHot: new THREE.MeshBasicMaterial({ color: '#ff9a50', transparent: true, opacity: 0.9 }),
+  particle: new THREE.MeshBasicMaterial({ color: '#e8f4ff', transparent: true, opacity: 0.95 }),
+  rail: toon({ color: '#8a94a8' }),
+  post: toon({ color: '#6a4a32' }),
+  puff: new THREE.MeshBasicMaterial({ color: '#f0f4f8', transparent: true, opacity: 0.95, fog: false }),
+  drop: new THREE.MeshBasicMaterial({ color: '#7ab8e8', transparent: true, opacity: 0.95 }),
+  steam: new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0 }),
+};
+{ // ground + walkway (extend far beyond every framing)
+  const g = add(new THREE.PlaneGeometry(340, 220), Mglass.ground, 0, 0, -20, glass, { cast: false }); g.rotation.x = -Math.PI / 2;
+  const w = add(new THREE.PlaneGeometry(280, 4.2), Mglass.walk, 0, 0.02, -6.5, glass, { cast: false }); w.rotation.x = -Math.PI / 2;
+  // scattered rocks along the ridge (kept clear of the hero stations)
+  const r = P.rng(31);
+  for (let i = 0; i < 26; i++) {
+    const x = -75 + r() * 150, z = -4 - r() * 26;
+    if (Math.abs(x + 52) < 5 || Math.abs(x + 40) < 4 || Math.abs(x + 28) < 5 || Math.abs(x + 16) < 4 || Math.abs(x + 4) < 4 || Math.abs(x - 8) < 4 || Math.abs(x - 20) < 4 || Math.abs(x - 32) < 5) continue;
+    const s = 0.3 + r() * 0.9;
+    const rock = add(new THREE.DodecahedronGeometry(s, 0), Mglass.rock, x, s * 0.4, z, glass, { cast: false });
+    rock.rotation.set(r() * 3, r() * 3, r() * 3); rock.scale.y = 0.6;
+  }
+  // far ridge hills + distant mountains (world continues past every framing)
+  for (let i = 0; i < 10; i++) { const a = r() * Math.PI * 2, d = 180 + r() * 140;
+    const h = add(new THREE.SphereGeometry(40 + r() * 40, 20, 10), Mglass.rockFar, Math.cos(a) * d, -12, -20 + Math.sin(a) * d, glass, { cast: false }); h.scale.y = 0.5 + r() * 0.3; }
+  for (let i = 0; i < 6; i++) { const a = r() * Math.PI, d = 520 + r() * 160, hh = 60 + r() * 40;
+    add(new THREE.ConeGeometry(90 + r() * 50, hh, 7), M.mount, Math.cos(a) * d, hh / 2 - 5, -260 - Math.sin(a) * d * 0.3, glass, { cast: false }); }
+}
+// ---- the planet disc in the sky (north-west, on the P1 look axis) ----
+const planetDisc = new THREE.Group(); planetDisc.position.set(-95, 28, -130); glass.add(planetDisc);
+const planetBall = add(new THREE.SphereGeometry(20, 32, 24), Mglass.planetMat, 0, 0, 0, planetDisc, { cast: false });
+const planetHalo = add(new THREE.SphereGeometry(21.5, 32, 24), Mglass.planetHalo, 0, 0, 0, planetDisc, { cast: false });
+planetHalo.userData.ndSkip = true;
+// stars: small white points parented to the sky sphere (visible in this night scene)
+{
+  const n = 160, pos = new Float32Array(n * 3), r = P.rng(41);
+  for (let i = 0; i < n; i++) { const a = r() * Math.PI * 2, e = r() * Math.PI * 0.45 + 0.05;
+    pos[i * 3] = Math.cos(a) * Math.cos(e) * 1150; pos[i * 3 + 1] = Math.sin(e) * 1150; pos[i * 3 + 2] = Math.sin(a) * Math.cos(e) * 1150; }
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const stars = new THREE.Points(geo, new THREE.PointsMaterial({ color: '#ffffff', size: 2.2, sizeAttenuation: false, transparent: true, opacity: 0.9, fog: false }));
+  stars.userData.ndSkip = true; sky.add(stars);
+}
+// ---- S1 observatory: white dome + drum + telescope tube on a mount ----
+{
+  const g = new THREE.Group(); g.position.set(-52, 0, -17); glass.add(g);
+  add(new THREE.CylinderGeometry(3.2, 3.4, 2.2, 16), Mglass.drum, 0, 1.1, 0, g);
+  const dome = add(new THREE.SphereGeometry(3.2, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), Mglass.dome, 0, 2.2, 0, g);
+  add(box(0.9, 2.2, 0.2), Mglass.tubeDark, 0.8, 3.4, 3.1, g, { cast: false }); // dome slit
+  add(box(1.2, 1.6, 0.15), Mglass.tubeDark, 0, 0.8, 3.45, g, { cast: false }); // door
+}
+const telescope = new THREE.Group(); telescope.position.set(-52, 1.2, -13.2); telescope.rotation.z = 0.7; glass.add(telescope);
+add(new THREE.CylinderGeometry(0.28, 0.34, 2.8, 12), Mglass.tube, 0, 0, 0, telescope);
+add(new THREE.CylinderGeometry(0.36, 0.3, 0.5, 12), Mglass.tubeDark, 0, 1.55, 0, telescope, { cast: false });
+add(new THREE.CylinderGeometry(0.16, 0.2, 0.4, 10), Mglass.tubeDark, 0, -1.5, 0, telescope, { cast: false });
+add(new THREE.CylinderGeometry(0.12, 0.16, 1.4, 8), Mglass.rail, 0, -0.9, 0, glass, { cast: false }); // mount post
+// ---- S2 globe stands: Earth globe + HD 189733b globe on pedestals ----
+for (const [x, mat] of [[-41.5, Mglass.earthMat], [-38.5, Mglass.planetGlobeMat]]) {
+  add(new THREE.CylinderGeometry(0.22, 0.3, 1.0, 10), Mglass.pedestal, x, 0.5, -12.5, glass);
+  const gl = add(new THREE.SphereGeometry(0.38, 24, 18), mat, x, 1.45, -12.5, glass, { cast: false });
+  gl.userData.spin = true;
+}
+// ---- S3 lander: body + legs + ramp down to the ridge + scorched patch ----
+const lander = new THREE.Group(); lander.position.set(-28, 0, -14.5); glass.add(lander);
+add(tbox(1.8, 1.3, 1.8, 1), Mglass.lander, 0, 1.35, 0, lander);
+add(tbox(1.2, 0.5, 1.2, 1), Mglass.landerDark, 0, 0.55, 0, lander);
+for (const [sx, sz] of [[-0.8, -0.8], [0.8, -0.8], [-0.8, 0.8], [0.8, 0.8]]) {
+  const leg = add(new THREE.CylinderGeometry(0.07, 0.07, 0.9, 6), Mglass.rail, sx, 0.45, sz, lander); leg.rotation.z = sx > 0 ? -0.25 : 0.25;
+}
+const ramp = add(new THREE.PlaneGeometry(1.1, 2.6), Mglass.landerDark, -28, 0.35, -12.2, glass, { cast: false });
+ramp.rotation.x = -Math.PI / 2 + 0.35; ramp.rotation.z = 0;
+const scorch = add(new THREE.CircleGeometry(2.6, 24), Mglass.scorch, -28, 0.03, -12.5, glass, { cast: false });
+scorch.rotation.x = -Math.PI / 2;
+const heatGlow = add(new THREE.CircleGeometry(2.0, 24), Mglass.heatGlow, -28, 0.05, -12.5, glass, { cast: false });
+heatGlow.rotation.x = -Math.PI / 2; heatGlow.userData.ndSkip = true;
+// ---- S4 sea panel: framed calm-ocean vista that dissolves into haze ----
+const seaFrame = new THREE.Group(); seaFrame.position.set(-16, 0, -13.8); glass.add(seaFrame);
+add(tbox(4.4, 2.9, 0.18, 1), Mglass.frame, 0, 1.6, 0, seaFrame);
+const seaPanel = add(new THREE.PlaneGeometry(4.0, 2.5), Mglass.seaMat, -16, 1.6, -13.68, glass, { cast: false });
+seaPanel.userData.ndSkip = true;
+const seaHaze = add(new THREE.PlaneGeometry(4.0, 2.5), Mglass.hazeMat, -16, 1.6, -13.66, glass, { cast: false });
+seaHaze.userData.ndSkip = true;
+// ---- S5 particle display: glass column with swirling silicate particles + shard on the stand ----
+const particleGroup = new THREE.Group(); particleGroup.position.set(-4, 0, -12.8); glass.add(particleGroup);
+add(new THREE.CylinderGeometry(0.5, 0.65, 1.1, 12), Mglass.columnBase, 0, 0.55, 0, particleGroup);
+const particleColumn = add(new THREE.CylinderGeometry(0.42, 0.42, 1.9, 16, 1, true), Mglass.column, 0, 2.05, 0, particleGroup, { cast: false });
+particleColumn.userData.ndSkip = true;
+const particleSwirl = new THREE.Group(); particleSwirl.position.set(0, 2.05, 0); particleGroup.add(particleSwirl);
+{
+  const r = P.rng(51);
+  for (let i = 0; i < 14; i++) {
+    const a = r() * Math.PI * 2, rr = 0.1 + r() * 0.28, y = (r() - 0.5) * 1.6;
+    const pt = add(new THREE.TetrahedronGeometry(0.07 + r() * 0.05), Mglass.particle, Math.cos(a) * rr, y, Math.sin(a) * rr, particleSwirl, { cast: false });
+    pt.userData.ndSkip = true;
+  }
+}
+const shardStand = add(new THREE.OctahedronGeometry(0.22), Mglass.shard, -4, 1.35, -11.9, glass, { cast: false });
+shardStand.scale.set(1, 1.8, 0.5); shardStand.userData.ndSkip = true;
+// ---- S6 wind rail + anemometer ----
+{
+  const g = new THREE.Group(); g.position.set(8, 0, -12.2); glass.add(g);
+  add(new THREE.CylinderGeometry(0.06, 0.06, 2.4, 8), Mglass.rail, -1.1, 1.0, 0, g);
+  add(new THREE.CylinderGeometry(0.06, 0.06, 2.4, 8), Mglass.rail, 1.1, 1.0, 0, g);
+  const bar = add(new THREE.CylinderGeometry(0.05, 0.05, 2.4, 8), Mglass.rail, 0, 1.05, 0, g); bar.rotation.z = Math.PI / 2;
+}
+const anemometer = new THREE.Group(); anemometer.position.set(10.5, 0, -12.5); glass.add(anemometer);
+add(new THREE.CylinderGeometry(0.07, 0.09, 2.2, 8), Mglass.rail, 0, 1.1, 0, anemometer);
+const anemoCups = new THREE.Group(); anemoCups.position.set(0, 2.3, 0); anemometer.add(anemoCups);
+for (let i = 0; i < 3; i++) {
+  const a = (i / 3) * Math.PI * 2;
+  const arm = add(box(0.7, 0.04, 0.04), Mglass.rail, Math.cos(a) * 0.35, 0, Math.sin(a) * 0.35, anemoCups, { cast: false });
+  arm.rotation.y = -a;
+  add(new THREE.SphereGeometry(0.12, 10, 8), Mglass.tubeDark, Math.cos(a) * 0.7, 0, Math.sin(a) * 0.7, anemoCups, { cast: false });
+}
+// ---- S7 rain contrast: cloud puff overhead + falling drop + steam ----
+const puffGroup = new THREE.Group(); puffGroup.position.set(20, 4.2, -13); glass.add(puffGroup);
+for (const [dx, dy, s] of [[-0.5, 0, 0.7], [0, 0.25, 0.9], [0.55, 0, 0.65]]) {
+  const puff = add(new THREE.SphereGeometry(s, 12, 8), Mglass.puff, dx, dy, 0, puffGroup, { cast: false });
+  puff.userData.ndSkip = true;
+}
+const dropMesh = add(new THREE.SphereGeometry(0.09, 10, 8), Mglass.drop, 20, 4.0, -12.6, glass, { cast: false });
+dropMesh.scale.set(1, 1.6, 1); dropMesh.visible = false; dropMesh.userData.ndSkip = true;
+const steamMesh = add(new THREE.SphereGeometry(0.16, 10, 8), Mglass.steam, 20, 1.1, -11.6, glass, { cast: false });
+steamMesh.userData.ndSkip = true;
+// ---- S8 glass storm: wooden post with shards stuck quivering in it ----
+const stormPost = new THREE.Group(); stormPost.position.set(34.5, 0, -12.3); glass.add(stormPost);
+add(tbox(0.35, 2.2, 0.35, 1), Mglass.post, 0, 1.1, 0, stormPost);
+const stuckShards = [];
+for (const [dx, dy, rz] of [[-0.1, 1.7, 0.5], [0.12, 1.35, -0.4], [0, 1.0, 0.35]]) {
+  const sh = add(new THREE.OctahedronGeometry(0.16), Mglass.shard, dx, dy, 0.22, stormPost, { cast: false });
+  sh.scale.set(2.2, 0.5, 0.5); sh.rotation.z = rz; sh.userData.baseRz = rz; sh.userData.ndSkip = true; stuckShards.push(sh);
+}
+// wind sock near the storm station (ambient motion, streams sideways)
+const windSock = new THREE.Group(); windSock.position.set(30, 0, -13.5); glass.add(windSock);
+add(new THREE.CylinderGeometry(0.06, 0.08, 3.0, 8), Mglass.rail, 0, 1.5, 0, windSock);
+const sockCone = add(new THREE.ConeGeometry(0.28, 1.4, 10, 1, true), toon({ color: '#c06048' }), 0.8, 3.0, 0, windSock, { cast: false });
+sockCone.rotation.z = -Math.PI / 2;
