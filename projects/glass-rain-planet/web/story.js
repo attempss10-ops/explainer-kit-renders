@@ -111,6 +111,15 @@ export const camAt = (f) => {
     const t = smooth((f - KEYS[i].f) / (KEYS[i + 1].f - KEYS[i].f)), a = KEYS[i], b = KEYS[i + 1];
     c = { pos: lerp3(a.pos, b.pos, t), look: lerp3(a.look, b.look, t), fov: lerp(a.fov, b.fov, t), roll: 0 };
   }
+  // Gentle handheld float: a slow sinusoidal bob on top of the keyed path, so the
+  // camera never sits perfectly still — held shots were freezing (identical frames
+  // f491-508, freezedetect spans in every hold). Amplitudes are small (12mm y,
+  // 6mm x) and slow (periods 41f / 53f): a smooth float, not shake. Both sines
+  // are exactly periodic over 904 frames (22 and 17 whole cycles), so f904
+  // returns to the exact f0 framing and the loop-back stays byte-identical.
+  c.pos = [c.pos[0] + 0.010 * Math.sin(f * Math.PI * 2 * 17 / 904 + 1.3),
+           c.pos[1] + 0.020 * Math.sin(f * Math.PI * 2 * 22 / 904),
+           c.pos[2]];
   return c;
 };
 
@@ -197,6 +206,18 @@ const drawDrop = (p, f) => { // the single water drop falling onto the offered p
 export const actorsAt = (f, T) => {
   const out = [];
   const tint = '#ffffff';
+  // Idle sway: the hero (and ASTRO2) breathe/sway almost imperceptibly, so the
+  // frame is never perfectly still — held shots were freezing (identical frames
+  // f491-508, freezedetect spans in every hold; #1/briefcase pass with zero
+  // spans). Amplitudes are tiny (6mm x / 3mm y, ~2px on screen), slow
+  // (periods 29f / 39f), and exactly periodic over 904 frames (31 / 23 whole
+  // cycles), so f904 matches f0 and the loop-back stays byte-identical.
+  // Card-drawn props (tube, rail, globe, shard, drop) ride on the same card,
+  // so hand contact inside the card is preserved.
+  const swayX = 0.012 * Math.sin(f * Math.PI * 2 * 31 / 904 + 0.5);
+  const swayY = 0.006 * Math.sin(f * Math.PI * 2 * 23 / 904 + 2.0);
+  const sway2X = 0.010 * Math.sin(f * Math.PI * 2 * 29 / 904 + 2.2);
+  const sway2Y = 0.005 * Math.sin(f * Math.PI * 2 * 19 / 904 + 0.7);
 
   // ambient astronomers walking the ridge (world always in motion) — two lanes;
   // only f<613 or f>=886: in P6-wind/P7/P8 the walkers crossed the settled shots and one
@@ -217,13 +238,13 @@ export const actorsAt = (f, T) => {
         look: 0.35, blink: blinkAt(f, 7), seed: 7, facing: 1, headTilt: -6,
         L: { kind: 'grab', t: [250, 470] }, // L hand on the focus knob
         R: { kind: 'grab', t: [430, 260] } }); }, // R hand wrapped on the tube
-      x: -52, y: 0.18, z: -11, s: 0.78, tint, order: 3, ground: 0.18 });
+      x: -52 + swayX, y: 0.18 + swayY, z: -11, s: 0.78, tint, order: 3, ground: 0.18 });
     // ASTRO2 beside him, pointing up at the planet disc
     out.push({ key: 'astro2Scope' + (f >= 58 ? 'point' : 'idle') + (blinkAt(f, 11) > 0 ? 'b' : ''),
       draw: (p) => T.poseFront(p, ASTRO2, { expr0: f >= 58 ? 'grin' : 'neutral',
         look: 0.4, blink: blinkAt(f, 11), seed: 11, facing: 1, headTilt: -8,
         L: 'hang', R: f >= 47 ? 'up' : 'hang' }),
-      x: -50.2, y: 0.18, z: -11.8, s: 0.74, tint, order: 3, ground: 0.18 });
+      x: -50.2 + sway2X, y: 0.18 + sway2Y, z: -11.8, s: 0.74, tint, order: 3, ground: 0.18 });
   } else if (f < 195) { // P1 globe part: cradling the Earth globe, pointing at the planet globe
     const pointing = f >= 165;
     out.push({ key: 'heroGlobes' + (pointing ? 'point' : 'cradle') + (blinkAt(f, 7) > 0 ? 'b' : ''),
@@ -231,7 +252,7 @@ export const actorsAt = (f, T) => {
         look: pointing ? 0.35 : -0.2, blink: blinkAt(f, 7), seed: 7, facing: 1, headTilt: pointing ? 2 : 4,
         L: { kind: 'grab', t: [175, 585] }, // L hand on top of the cradled Earth globe
         R: pointing ? 'point' : 'hang' }); },
-      x: -40, y: 0.18, z: -11, s: 0.78, tint, order: 3, ground: 0.18 });
+      x: -40 + swayX, y: 0.18 + swayY, z: -11, s: 0.78, tint, order: 3, ground: 0.18 });
   } else if (f < 300) { // P2: stepping off the lander ramp, then recoiling from the heat
     const stepped = f >= 213, recoiling = f >= 243;
     out.push({ key: 'heroStep' + (recoiling ? 'recoil' : stepped ? 'step' : 'wait') + (blinkAt(f, 7) > 0 ? 'b' : ''),
@@ -240,7 +261,7 @@ export const actorsAt = (f, T) => {
         headTilt: recoiling ? -4 : 2, tilt: recoiling ? -4 : 2,
         L: recoiling ? 'push' : 'hang',
         R: recoiling ? { kind: 'reach', t: [410, 330] } : { kind: 'grab', t: [440, 480] } }); }, // R on the rail, then shielding beside the head — out to the side, not hugging the cheek ('cheek' draws behind the head and never shows)
-      x: -28, y: 0.18, z: -11, s: 0.78, tint, order: 3, ground: 0.18 });
+      x: -28 + swayX, y: 0.18 + swayY, z: -11, s: 0.78, tint, order: 3, ground: 0.18 });
   } else if (f < 518) { // P3+P4+P5: cupping the calm water, then the palm-out snap
     const snap = f >= 440;
     out.push({ key: 'heroSea' + (snap ? 'snap' : 'cup') + (blinkAt(f, 7) > 0 ? 'b' : ''),
@@ -249,7 +270,7 @@ export const actorsAt = (f, T) => {
         headTilt: snap ? -3 : 8, tilt: snap ? 0 : 6,
         L: snap ? 'hang' : { kind: 'reach', t: [120, 560] },
         R: snap ? 'push' : { kind: 'reach', t: [480, 560] } }); }, // hands held OUT to the sides at chest height — targets near the torso silhouette read as arms hanging
-      x: -16, y: 0.18, z: -11, s: 0.78, tint, order: 3, ground: 0.18 });
+      x: -16 + swayX, y: 0.18 + swayY, z: -11, s: 0.78, tint, order: 3, ground: 0.18 });
   } else if (f < 613) { // P6 particle part: pinching the glass shard up to the light
     const pinching = f >= 593;
     out.push({ key: 'heroShard' + (pinching ? 'pinch' : 'wait') + (blinkAt(f, 7) > 0 ? 'b' : ''),
@@ -257,7 +278,7 @@ export const actorsAt = (f, T) => {
         look: pinching ? 0.3 : 0.2, blink: blinkAt(f, 7), seed: 7, facing: 1, headTilt: pinching ? 6 : 0,
         L: 'hang', // (the card-drawn column rim was dropped: it sat on the wrong side of the 3D column and read as a floating grey shelf)
         R: pinching ? { kind: 'grab', t: [470, 440] } : 'hang' }); }, // R pinches the shard, out to the side of the face
-      x: -4, y: 0.18, z: -11, s: 0.78, tint, order: 3, ground: 0.18 });
+      x: -4 + swayX, y: 0.18 + swayY, z: -11, s: 0.78, tint, order: 3, ground: 0.18 });
   } else if (f < 700) { // P6 wind part: leaning into the sideways wind, both hands on the rail
     const gust = f >= 658 && f < 672;
     out.push({ key: 'heroWind' + (gust ? 'gust' : 'lean') + (blinkAt(f, 7) > 0 ? 'b' : ''),
@@ -265,29 +286,29 @@ export const actorsAt = (f, T) => {
         look: 0.35, blink: gust ? 0 : blinkAt(f, 7), seed: 7, facing: 1, headTilt: gust ? -4 : 3, tilt: -8, // whole body leans into the wind
         L: { kind: 'grab', t: [200, 480] },
         R: gust ? { kind: 'grab', t: [370, 250] } : { kind: 'grab', t: [400, 480] } }); }, // R snatches the cap brim on the gust, then returns to the rail
-      x: 8, y: 0.18, z: -11, s: 0.78, tint, order: 3, ground: 0.18 });
+      x: 8 + swayX, y: 0.18 + swayY, z: -11, s: 0.78, tint, order: 3, ground: 0.18 });
   } else if (f < 755) { // P7: open palm under the single falling drop
     out.push({ key: 'heroDrop' + (f >= 735 ? 'steam' : 'palm') + (blinkAt(f, 7) > 0 ? 'b' : ''),
       draw: (p) => { drawDrop(p, f); T.poseFront(p, HERO, { expr0: f >= 735 ? 'dazed' : 'nervous',
         look: -0.2, blink: blinkAt(f, 7), seed: 7, facing: 1, headTilt: 8,
         L: 'hang', R: 'offer' }); }, // R palm open, offered under the drop
-      x: 20, y: 0.18, z: -11, s: 0.78, tint, order: 3, ground: 0.18 });
+      x: 20 + swayX, y: 0.18 + swayY, z: -11, s: 0.78, tint, order: 3, ground: 0.18 });
   } else if (f < 886) { // P8: shielding from the horizontal glass storm, side-on
     out.push({ key: 'heroStorm' + (f >= 872 ? 'shield' : 'watch') + (blinkAt(f, 7) > 0 ? 'b' : ''),
       draw: (p) => T.poseFront(p, HERO, { expr0: f >= 872 ? 'pained' : 'shock',
         look: -0.3, blink: 0, seed: 7, facing: 1, headTilt: -4, tilt: -4,
         L: { kind: 'reach', t: [190, 330] }, R: { kind: 'reach', t: [410, 330] } }), // shielding hands OUT beside the head — the [225,340]/[375,340] targets hug the body and vanish at phone size
-      x: 32, y: 0.18, z: -11, s: 0.78, tint, order: 3, ground: 0.18 });
+      x: 32 + swayX, y: 0.18 + swayY, z: -11, s: 0.78, tint, order: 3, ground: 0.18 });
   } else { // LOOP-BACK: hero back at the telescope in his f0 pose (swap masked — the camera has turned away from the storm by f886)
     out.push({ key: 'heroLoop' + (blinkAt(f, 7) > 0 ? 'b' : ''),
       draw: (p) => { drawTube(p); T.poseFront(p, HERO, { expr0: 'neutral',
         look: 0.35, blink: blinkAt(f, 7), seed: 7, facing: 1, headTilt: -6,
         L: { kind: 'grab', t: [250, 470] }, R: { kind: 'grab', t: [430, 260] } }); },
-      x: -52, y: 0.18, z: -11, s: 0.78, tint, order: 3, ground: 0.18 });
+      x: -52 + swayX, y: 0.18 + swayY, z: -11, s: 0.78, tint, order: 3, ground: 0.18 });
     out.push({ key: 'astro2Loop' + (blinkAt(f, 11) > 0 ? 'b' : ''),
       draw: (p) => T.poseFront(p, ASTRO2, { expr0: 'neutral',
         look: 0.4, blink: blinkAt(f, 11), seed: 11, facing: 1, headTilt: -8, L: 'hang', R: 'hang' }),
-      x: -50.2, y: 0.18, z: -11.8, s: 0.74, tint, order: 3, ground: 0.18 });
+      x: -50.2 + sway2X, y: 0.18 + sway2Y, z: -11.8, s: 0.74, tint, order: 3, ground: 0.18 });
   }
   return out;
 };
@@ -323,6 +344,18 @@ export const fxAt = (f, T) => {
         p.stroke([[180, 490], [445, 490]], 3, '#ff9a50'); // hot core glint
       }, x, y, z: -9.5 - (sd % 3) * 0.7, s: 0.9, blob: false, shadow: false, alpha: 0.9 * W_.glassK, order: 6 });
     }
+  }
+  // sea glint: a soft bright glint travelling slowly across the sea panel (P3-P5).
+  // The sea hold was the deadest shot in the video (mean frame diff 0.003); the
+  // glint keeps the water alive — the audit already claims "a glint travels
+  // across the surface". Panel at (-16, 1.45, -14.88), 3.4 m wide; the card's
+  // centre sits 1.125*s above its anchor, so y 0.9 puts the glint mid-panel.
+  // Fades with the sea as it dissolves on "Not even close."
+  if (W_.seaK > 0.01 && f >= 300 && f < 508) {
+    const gp = ((f - 300) % 90) / 90;
+    out.push({ key: 'glint_' + Math.floor(f / 2), draw: (p) => { p.ell(300, 500, 70, 20, '#e8f4ff', 0); },
+      x: -17.3 + gp * 3.4, y: 0.9, z: -14.7, s: 0.5, blob: false, shadow: false,
+      alpha: 0.45 * W_.seaK * Math.sin(Math.PI * gp), order: 5 });
   }
   // heat shimmer wisps rising from the scorched ground at the lander (P2)
   if (W_.heatK > 0 && f < 300) {
