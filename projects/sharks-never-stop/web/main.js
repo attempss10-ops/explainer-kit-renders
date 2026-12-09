@@ -1,0 +1,1738 @@
+import * as THREE from './lib/three.module.js';
+import * as T from './toon.js';
+import * as P from './paint.js';
+import { SHOTS, TOTAL, shotAt, camAt, dofAt, LIGHTS, lightFor, actorsAt, worldAt, fxAt } from './story.js';
+
+const W = 1080, H = 1920;
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, preserveDrawingBuffer: true });
+renderer.setPixelRatio(1); renderer.setSize(W, H, false);
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.NoToneMapping;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(40, W / H, 0.08, 1500);
+const rx = (a) => a * Math.PI / 180;
+
+// ---------- materials ----------
+const grad = (() => { const d = new Uint8Array([90, 90, 90, 255, 255, 255, 255, 255]); const t = new THREE.DataTexture(d, 2, 1); t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true; return t; })();
+const toon = (opts) => new THREE.MeshToonMaterial({ gradientMap: grad, ...opts });
+const texM = (c, rx_ = 1, ry_ = 1, color = '#ffffff') => toon({ map: P.tex(c, rx_, ry_), color });
+const M = {
+  plank: texM(P.planks(1), 1, 6), beam: texM(P.beam(2), 1, 2), beamDark: texM(P.beam(3, [28, 36, 30]), 1, 2),
+  rot: texM(P.rotten(4), 1, 1), rotB: texM(P.rotten(14), 1, 1),
+  stone: texM(P.stone(4), 1, 1), stoneMoss: texM(P.mossy(P.stone(4), 5, 1.2), 1, 1),
+  grass: texM(P.grass(6), 40, 40), dirt: texM(P.dirt(7), 6, 30), plaster: texM(P.plaster(8), 1, 1), plaster2: texM(P.plaster(18, 28), 1, 1),
+  roof: texM(P.roof(9), 2, 2), marble: texM(P.marble(10), 1, 1), marbleTop: toon({ color: '#ece2cf' }),
+  trunk: toon({ color: '#6a4a32' }), cypress: toon({ color: '#3f6b36' }), pine: toon({ color: '#5c8a3c' }), bush: toon({ color: '#6c9a42' }),
+  hill: toon({ color: '#7aa64c' }), hillFar: toon({ color: '#86ad60' }), mount: toon({ color: '#8fa7b8' }), snow: toon({ color: '#f4f6fa' }),
+  iron: toon({ color: '#5c5a57' }), bronze: toon({ color: '#b08a4a' }), wood: toon({ color: '#7a5434' }), door: toon({ color: '#5a3a24' }),
+  window: toon({ color: '#2b2430' }), red: toon({ color: '#b8282b' }),
+};
+M.banner = new THREE.MeshToonMaterial({ gradientMap: grad, map: P.tex(P.banner()), alphaTest: 0.5, side: THREE.DoubleSide });
+// helmet
+const helmetIn = P.tex(P.helmetInside()); helmetIn.wrapS = helmetIn.wrapT = THREE.ClampToEdgeWrapping;
+M.helmIn = new THREE.MeshToonMaterial({ gradientMap: grad, map: helmetIn, side: THREE.BackSide });
+M.helmOut = toon({ color: '#8f8a7e' });
+
+// ---------- ink / normal-depth contract ----------
+const NOINK = 'noink'; // userData flag: never outlined (cards, fx, water handled specially)
+const ndMat = new THREE.ShaderMaterial({
+  vertexShader: `varying vec3 vN; varying float vD; void main(){ vN = normalize(normalMatrix*normal); vec4 mv = modelViewMatrix*vec4(position,1.); vD = -mv.z; gl_Position = projectionMatrix*mv; }`,
+  fragmentShader: `varying vec3 vN; varying float vD; void main(){ vec3 n = normalize(vN); if(!gl_FrontFacing) n = -n; gl_FragColor = vec4(n*.5+.5, vD); }`,
+  side: THREE.DoubleSide,
+});
+const cardNd = (map) => new THREE.ShaderMaterial({
+  uniforms: { map: { value: map } },
+  vertexShader: `varying vec2 vUv; varying float vD; void main(){ vUv=uv; vec4 mv = modelViewMatrix*vec4(position,1.); vD=-mv.z; gl_Position=projectionMatrix*mv; }`,
+  fragmentShader: `uniform sampler2D map; varying vec2 vUv; varying float vD; void main(){ if(texture2D(map,vUv).a<.5) discard; gl_FragColor=vec4(0.,0.,0.,vD); }`,
+  side: THREE.DoubleSide,
+});
+const waterNd = new THREE.ShaderMaterial({
+  vertexShader: `varying float vD; void main(){ vec4 mv = modelViewMatrix*vec4(position,1.); vD=-mv.z; gl_Position=projectionMatrix*mv; }`,
+  fragmentShader: `varying float vD; void main(){ gl_FragColor=vec4(.5,1.,.5,vD); }`,
+});
+
+// ---------- helpers ----------
+const add = (geo, mat, x = 0, y = 0, z = 0, parent = scene, opts = {}) => {
+  const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = opts.cast ?? true; m.receiveShadow = true; parent.add(m); return m;
+};
+const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
+const uvScale = (geo, su, sv) => { const uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * su, uv.getY(i) * sv); return geo; };
+/** box with world-scaled UVs per face (texel density 1 tile per `t` metres) */
+const tbox = (w, h, d, t = 2) => {
+  const g = box(w, h, d), uv = g.attributes.uv;
+  const dims = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
+  for (let f = 0; f < 6; f++) for (let k = 0; k < 4; k++) { const i = f * 4 + k; uv.setXY(i, uv.getX(i) * dims[f][0] / t, uv.getY(i) * dims[f][1] / t); }
+  return g;
+};
+
+// ---------- sky ----------
+const skyU = { top: { value: new THREE.Color() }, hor: { value: new THREE.Color() }, sunDir: { value: new THREE.Vector3() }, sunCol: { value: new THREE.Color() }, sunSize: { value: 0 } };
+const sky = new THREE.Mesh(new THREE.SphereGeometry(1200, 32, 16), new THREE.ShaderMaterial({
+  uniforms: skyU, side: THREE.BackSide, depthWrite: false, fog: false,
+  vertexShader: `varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
+  fragmentShader: `uniform vec3 top, hor, sunDir, sunCol; uniform float sunSize; varying vec3 vP;
+    void main(){ float h = clamp(vP.y,0.,1.); vec3 c = mix(hor, top, pow(h, .55)); if(vP.y<0.) c = hor;
+      float s = dot(normalize(vP), normalize(sunDir)); c += sunCol * (smoothstep(1.-sunSize, 1.-sunSize*.6, s) + .35*pow(max(s,0.), 24.)*step(.001,sunSize));
+      gl_FragColor = vec4(c,1.); }`,
+}));
+sky.userData.sky = true; scene.add(sky);
+
+// ---------- lights ----------
+const hemi = new THREE.HemisphereLight('#ffffff', '#ffffff', 1); scene.add(hemi);
+const sun = new THREE.DirectionalLight('#ffffff', 2); sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03; sun.shadow.radius = 2;
+scene.add(sun); scene.add(sun.target);
+scene.fog = new THREE.Fog('#ffffff', 40, 600);
+
+// ---------- world ----------
+const DECK = 6, HALF = 26, BW = 2.3; // deck top height, half length, half width
+const world = new THREE.Group(); scene.add(world);
+// river
+const waterU = { t: { value: 0 }, deep: { value: new THREE.Color('#2f6f8f') }, shal: { value: new THREE.Color('#5fa8bf') }, glint: { value: new THREE.Color('#e9f6ff') } };
+const waterMat = new THREE.ShaderMaterial({
+  uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), ...waterU }, fog: true,
+  vertexShader: `#include <fog_pars_vertex>
+    varying vec3 vW; void main(){ vec4 w = modelMatrix*vec4(position,1.); vW = w.xyz; vec4 mvPosition = viewMatrix*w; gl_Position = projectionMatrix*mvPosition;
+    #include <fog_vertex>
+    }`,
+  fragmentShader: `#include <fog_pars_fragment>
+    uniform float t; uniform vec3 deep, shal, glint; varying vec3 vW;
+    float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
+    float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(hash(i),hash(i+vec2(1,0)),f.x), mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x), f.y); }
+    void main(){ vec2 p = vW.xz*vec2(.35,.12) + vec2(0., -t*.25);
+      float n = noise(p) * .6 + noise(p*2.3 + 7.) * .4; float edge = smoothstep(10., 17., abs(vW.x));
+      vec3 c = mix(deep, shal, .35 + .4*n + .4*edge);
+      float streak = smoothstep(.72, .78, noise(vW.xz*vec2(.8,.09) + vec2(0., -t*.6))) * (1.-edge*.5);
+      c = mix(c, glint, streak*.75);
+      gl_FragColor = vec4(c,1.);
+      #include <fog_fragment>
+    }`,
+});
+const water = new THREE.Mesh(new THREE.PlaneGeometry(60, 2300), waterMat); water.rotation.x = -Math.PI / 2; water.position.y = 0;
+water.userData.nd = waterNd; water.receiveShadow = false; world.add(water);
+// banks: flat top at DECK, slope to the water
+const bankGeo = (s) => { // s=-1 near (x<0), +1 far
+  const shape = new THREE.Shape(); shape.moveTo(14.5 * s, -1.2); shape.lineTo(20.5 * s, DECK - 0.02); shape.lineTo(1150 * s, DECK - 0.02); shape.lineTo(1150 * s, -1.2);
+  const g = new THREE.ExtrudeGeometry(shape, { depth: 2300, bevelEnabled: false }); g.translate(0, 0, -1150); return g;
+};
+const bankMat = M.grass.clone(); bankMat.map = M.grass.map.clone(); bankMat.map.repeat.set(0.25, 0.25); bankMat.map.needsUpdate = true;
+for (const s of [-1, 1]) add(bankGeo(s), [M.dirt, bankMat], 0, 0, 0, world, { cast: false });
+// path from the gate to the village (near bank)
+const road = add(new THREE.PlaneGeometry(40, 4.2), M.dirt, -46, DECK + 0.01, 0, world, { cast: false }); road.rotation.x = -Math.PI / 2;
+const road2 = add(new THREE.PlaneGeometry(40, 4.2), M.dirt, 46, DECK + 0.01, 0, world, { cast: false }); road2.rotation.x = -Math.PI / 2;
+// stone abutments
+for (const s of [-1, 1]) add(tbox(7, DECK + 1.5, 6.4, 2.4), M.stone, s * 21.2, (DECK - 1.5) / 2 - 0.25, 0, world);
+// deck
+const deck = add(tbox(HALF * 2 - 2, 0.28, BW * 2, 1), M.plank, 0, DECK - 0.14, 0, world);
+{ const uv = deck.geometry.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i), uv.getY(i)); }
+M.plank.map.rotation = Math.PI / 2;
+// stringers and cap beams
+for (const z of [-1.6, 0, 1.6]) add(tbox(HALF * 2 - 4, 0.45, 0.35, 2), M.beam, 0, DECK - 0.5, z, world);
+const PILES_X = [-12, -6, 0, 6, 12], piles = [];
+for (const x of PILES_X) {
+  add(tbox(0.5, 0.45, BW * 2 + 0.6, 2), M.beam, x, DECK - 0.95, 0, world);
+  for (const z of [-1.8, 0, 1.8]) {
+    const g = new THREE.CylinderGeometry(0.3, 0.34, DECK + 1.2, 12, 1); const pm = add(g, z === 0 ? M.rotB : M.rot, x, (DECK - 1.2) / 2 - 0.6, z, world);
+    piles.push(pm);
+  }
+  // X braces across the bent
+  for (const s of [-1, 1]) { const b = add(tbox(0.18, 6.0, 0.22, 2), M.beamDark, x + 0.32, 2.8, 0, world); b.rotation.x = s * Math.atan2(3.6, 5.6); }
+}
+// longitudinal diagonal braces between bents (one breaks in shot 8)
+const braces = [];
+for (let i = 0; i < PILES_X.length - 1; i++) for (const z of [-1.8, 1.8]) {
+  const x0 = PILES_X[i], x1 = PILES_X[i + 1], L = Math.hypot(6, 3.4);
+  const b = add(tbox(L, 0.22, 0.18, 2), M.beamDark, (x0 + x1) / 2, 3.2, z + Math.sign(z) * 0.36, world); b.rotation.z = (i % 2 ? 1 : -1) * Math.atan2(3.4, 6);
+  braces.push(b);
+}
+// bracket fungus + hanging moss on piles (3D, inked)
+const fung = toon({ color: '#e9dcb8' }), mossM = toon({ color: '#557a2e' });
+{ const r = P.rng(31); for (const pm of piles) for (let k = 0; k < 4; k++) {
+  const y = 1 + r() * 3.5, a = r() * 6.28, f = add(new THREE.SphereGeometry(0.22 + r() * 0.12, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2), fung, pm.position.x + Math.cos(a) * 0.3, y, pm.position.z + Math.sin(a) * 0.3, world);
+  f.scale.set(1, 0.35, 1); f.rotation.y = a;
+  if (k < 2) { const mo = add(new THREE.ConeGeometry(0.12, 0.6 + r() * 0.5, 5), mossM, pm.position.x + Math.cos(a + 2) * 0.32, DECK - 1.4 - r() * 0.4, pm.position.z + Math.sin(a + 2) * 0.32, world); mo.rotation.x = Math.PI; }
+} }
+// railings
+for (let x = -HALF + 2; x <= HALF - 2; x += 2.5) for (const z of [-BW + 0.12, BW - 0.12]) add(tbox(0.16, 1.15, 0.16, 1), M.beam, x, DECK + 0.57, z, world);
+for (const z of [-BW + 0.12, BW - 0.12]) { add(tbox(HALF * 2 - 4, 0.16, 0.2, 2), M.beam, 0, DECK + 1.12, z, world); add(tbox(HALF * 2 - 4, 0.1, 0.12, 2), M.beam, 0, DECK + 0.6, z, world); }
+// gate at the near end (x=-20.2)
+const gate = new THREE.Group(); world.add(gate);
+const gateStone = [];
+for (const z of [-2.95, 2.95]) { gateStone.push(add(tbox(1.1, 5.2, 1.1, 1.6), M.stone, -20.2, DECK + 2.6, z, gate)); gateStone.push(add(tbox(1.4, 0.4, 1.4, 1.6), M.stone, -20.2, DECK + 5.3, z, gate)); }
+gateStone.push(add(tbox(1.2, 0.9, 7.2, 1.6), M.stone, -20.2, DECK + 5.9, 0, gate));
+const eagle = add(new THREE.ConeGeometry(0.35, 0.9, 4), M.bronze, -20.2, DECK + 6.8, 0, gate);
+// banner pole + banner
+const bannerG = new THREE.Group(); bannerG.position.set(-22.6, DECK, -3.3); world.add(bannerG);
+add(new THREE.CylinderGeometry(0.07, 0.07, 6.2, 8), M.wood, 0, 3.1, 0, bannerG);
+add(new THREE.CylinderGeometry(0.05, 0.05, 1.6, 8), M.wood, 0, 5.9, 0, bannerG).rotation.x = Math.PI / 2;
+const bannerCloth = add(new THREE.PlaneGeometry(1.4, 2.8, 8, 8), M.banner, 0.06, 4.4, 0, bannerG); bannerCloth.rotation.y = Math.PI / 2;
+bannerCloth.userData.cloth = bannerCloth.geometry.attributes.position.array.slice();
+// guard hut next to the gate
+const hut = new THREE.Group(); hut.position.set(-25.5, DECK, -6.2); world.add(hut);
+add(tbox(4, 3.2, 3.4, 2), M.stone, 0, 1.6, 0, hut);
+const hr = add(new THREE.ConeGeometry(3.2, 1.6, 4), M.roof, 0, 4.0, 0, hut); hr.rotation.y = Math.PI / 4; hr.scale.set(1, 1, 0.85);
+add(box(1, 1.9, 0.1), M.door, 0.6, 0.95, 1.72, hut);
+// temple on the far hill
+const TEMPLE = new THREE.Vector3(62, 0, -16);
+const hill = add(new THREE.SphereGeometry(30, 32, 16), M.hill, TEMPLE.x + 4, -10, TEMPLE.z - 4, world, { cast: false }); hill.scale.set(1, 0.85, 0.8);
+const temple = new THREE.Group(); temple.position.set(TEMPLE.x, 15.2, TEMPLE.z); temple.rotation.y = rx(-80); world.add(temple);
+add(tbox(14, 1.6, 22, 2), M.marbleTop, 0, 0.8, 0, temple);
+for (let i = 0; i < 4; i++) add(tbox(14 - i * 0.0, 0.3, 1.4, 2), M.marbleTop, 0, 0.15 + i * 0.3, 11.3 + i * -0.0 + 0.7 - i * 0.35, temple);
+const cella = add(tbox(9, 7, 13, 2), M.plaster, 0, 5.1, -3.5, temple);
+const columns = [];
+const colGeo = new THREE.CylinderGeometry(0.55, 0.62, 7, 14); colGeo.translate(0, 3.5, 0);
+const colPos = [];
+for (let i = 0; i < 6; i++) colPos.push([-5.6 + i * 2.24, 9.5]);
+for (let i = 0; i < 5; i++) { colPos.push([-5.6, 7 - i * 3.6]); colPos.push([5.6, 7 - i * 3.6]); }
+for (const [x, z] of colPos) { const c = add(colGeo, M.marble, x, 1.6, z, temple); c.userData.base = c.position.clone(); columns.push(c); }
+const entab = add(tbox(13, 1.1, 21, 2), M.marbleTop, 0, 9.15, -0.5, temple);
+const pedShape = new THREE.Shape(); pedShape.moveTo(-6.8, 0); pedShape.lineTo(6.8, 0); pedShape.lineTo(0, 2.6); pedShape.closePath();
+const roofG = new THREE.Group(); roofG.position.set(0, 9.7, -0.5); temple.add(roofG);
+const ped = add(new THREE.ExtrudeGeometry(pedShape, { depth: 21.6, bevelEnabled: false }), M.marbleTop, 0, 0, -10.8, roofG);
+for (const s of [-1, 1]) { const rf = add(tbox(7.4, 0.35, 22.2, 2), M.roof, s * 3.35, 1.3, 0, roofG); rf.rotation.z = -s * Math.atan2(2.6, 6.8); }
+entab.userData.base = entab.position.clone(); roofG.userData.base = roofG.position.clone();
+// village houses (near bank) + a few far ones
+const houses = [];
+const house = (x, z, w, d, h, rot, mat = M.plaster) => {
+  const g = new THREE.Group(); g.position.set(x, DECK, z); g.rotation.y = rot; world.add(g);
+  add(tbox(w, h, d, 2), mat, 0, h / 2, 0, g);
+  const rf = add(new THREE.ConeGeometry(Math.hypot(w, d) / 2 + 0.5, 1.8, 4), M.roof, 0, h + 0.9, 0, g); rf.rotation.y = Math.PI / 4; rf.scale.set(w / Math.hypot(w, d) * 1.414, 1, d / Math.hypot(w, d) * 1.414);
+  add(box(0.9, 1.8, 0.1), M.door, 0, 0.9, d / 2 + 0.03, g, { cast: false });
+  for (const s of [-1, 1]) add(box(0.6, 0.7, 0.1), M.window, s * w * 0.3, h * 0.62, d / 2 + 0.03, g, { cast: false });
+  houses.push(g); return g;
+};
+const rh = P.rng(12);
+[[-34, -12], [-41, 9], [-48, -14], [-56, 6], [-63, -20], [-70, 0], [-52, 24], [-75, 18]].forEach(([x, z], i) =>
+  house(x, z, 4 + rh() * 3, 4 + rh() * 2.5, 3.2 + rh() * 2.4, rh() * 0.6 - 0.3 + (z > 0 ? Math.PI : 0), i % 2 ? M.plaster : M.plaster2));
+[[34, 14], [42, 24], [36, -30], [48, 32], [30, 30]].forEach(([x, z], i) => house(x, z, 4 + rh() * 3, 4 + rh() * 2, 3 + rh() * 2, rh() * 3, i % 2 ? M.plaster2 : M.plaster));
+// trees
+const cypress = (x, z, h = 7, y = DECK) => { const g = new THREE.Group(); g.position.set(x, y, z); world.add(g); add(new THREE.CylinderGeometry(0.15, 0.2, 1, 6), M.trunk, 0, 0.5, 0, g); const c = add(new THREE.SphereGeometry(1, 10, 10), M.cypress, 0, 0.9 + h / 2, 0, g); c.scale.set(0.95, h / 2, 0.95); return g; };
+const pine = (x, z, h = 6, y = DECK) => { const g = new THREE.Group(); g.position.set(x, y, z); world.add(g); const t = add(new THREE.CylinderGeometry(0.2, 0.3, h, 6), M.trunk, 0, h / 2, 0, g); t.rotation.z = 0.08; const c = add(new THREE.SphereGeometry(1, 12, 8), M.pine, 0.3, h + 0.3, 0, g); c.scale.set(3.2, 1.1, 3.2); return g; };
+const rt = P.rng(44);
+for (let i = 0; i < 34; i++) { const x = -(24 + rt() * 70), z = (rt() - 0.5) * 120; if (Math.abs(z) < 5 && x > -60) continue; (i % 3 ? cypress : pine)(x, z, 5 + rt() * 4); }
+for (let i = 0; i < 30; i++) { const x = 24 + rt() * 70, z = (rt() - 0.5) * 140; if (Math.abs(z) < 5 && x < 60) continue; if (Math.hypot(x - TEMPLE.x, z - TEMPLE.z) < 22) continue; (i % 3 ? cypress : pine)(x, z, 5 + rt() * 4); }
+for (let i = 0; i < 8; i++) { const a = rt() * 6.28; cypress(TEMPLE.x + Math.cos(a) * 16, TEMPLE.z + Math.sin(a) * 14, 6 + rt() * 3, 13); }
+for (let i = 0; i < 26; i++) { const s = i % 2 ? 1 : -1; if (s < 0) { rt(); rt(); rt(); continue; } add(new THREE.SphereGeometry(0.9 + rt() * 0.8, 10, 8), M.bush, s * (21.5 + rt() * 12), DECK + 0.3, (rt() - 0.5) * 60, world).scale.y = 0.7; }
+// rolling hills + mountains (far)
+for (let i = 0; i < 16; i++) { const a = rt() * Math.PI * 2, d = 160 + rt() * 160; const h = add(new THREE.SphereGeometry(40 + rt() * 40, 20, 10), i % 2 ? M.hill : M.hillFar, Math.cos(a) * d, -12, Math.sin(a) * d, world, { cast: false }); h.scale.y = 0.5 + rt() * 0.3; }
+for (let i = 0; i < 14; i++) { const a = rt() * Math.PI * 2, d = 520 + rt() * 200, hh = 120 + rt() * 120, r_ = 110 + rt() * 70; const g = new THREE.Group(); g.position.set(Math.cos(a) * d, -5, Math.sin(a) * d); world.add(g); add(new THREE.ConeGeometry(r_, hh, 7), M.mount, 0, hh / 2, 0, g, { cast: false }); add(new THREE.ConeGeometry(r_ * 0.3, hh * 0.3, 7), M.snow, 0, hh * 0.86, 0, g, { cast: false }); }
+
+// clouds: painted billboards far away (no fog, no ink)
+const clouds = [];
+{ const r = P.rng(90);
+  for (let i = 0; i < 14; i++) {
+    const c = document.createElement('canvas'); c.width = 600; c.height = 400; const pen = new T.Pen(c.getContext('2d')); pen.ol = 0;
+    pen.g.translate(300, 200); pen.g.scale(1.4, 1.2); pen.g.translate(-300, -200); T.fxCloud(pen, i + 1);
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 0.667), new THREE.MeshBasicMaterial({ map: P.tex(c), transparent: true, fog: false, depthWrite: false }));
+    const a = r() * Math.PI * 2, d = 650 + r() * 250; m.position.set(Math.cos(a) * d, 120 + r() * 160, Math.sin(a) * d); m.scale.setScalar(160 + r() * 140);
+    m.userData.ndSkip = true; m.renderOrder = -1; scene.add(m); clouds.push(m);
+  } }
+
+// ============================================================================
+// MODERN CITY WORLD (the always-on default environment — SKILL.md §6.6).
+// Ground at y = 0; road runs along X; camera stages from +Z. Toggle via
+// worldAt(f) = { scene: 'city' | 'bridge' | 'room', night, traffic, ... }.
+// ============================================================================
+const city = new THREE.Group(); scene.add(city); city.visible = false;
+const Mcity = {
+  asphalt: toon({ color: '#3a3d44' }), line: toon({ color: '#e8e4d8' }), walk: texM(P.stone(9), 24, 24),
+  kerb: toon({ color: '#9a978e' }), bA: texM(P.plaster(7), 1, 1), bB: texM(P.plaster(16, 30), 1, 1), bC: texM(P.stone(6), 1, 1),
+  win: toon({ color: '#26303e' }), winLit: new THREE.MeshToonMaterial({ gradientMap: grad, color: '#3a4a5e', emissive: '#e8c878', emissiveIntensity: 0.85 }),
+  glass: new THREE.MeshToonMaterial({ gradientMap: grad, color: '#a8c9d6', emissive: '#cfe4ee', emissiveIntensity: 0.12 }),
+  awn: toon({ color: '#c0303a' }), awnG: toon({ color: '#3f7a4a' }), sign: (c) => new THREE.MeshToonMaterial({ gradientMap: grad, color: c, emissive: c, emissiveIntensity: 0.8 }),
+  carA: toon({ color: '#c0303a' }), carB: toon({ color: '#3f6fb5' }), carC: toon({ color: '#e8b13a' }), carD: toon({ color: '#e8e4da' }),
+  tyre: toon({ color: '#1d1f24' }), head: new THREE.MeshToonMaterial({ gradientMap: grad, color: '#fff6d8', emissive: '#fff6d8', emissiveIntensity: 1.4 }),
+  tail: new THREE.MeshToonMaterial({ gradientMap: grad, color: '#7d1d22', emissive: '#ff5040', emissiveIntensity: 1.2 }),
+  pole: toon({ color: '#4a4e56' }), lamp: new THREE.MeshToonMaterial({ gradientMap: grad, color: '#fff2c8', emissive: '#ffe9a8', emissiveIntensity: 1.5 }),
+  green: toon({ color: '#5d8a3a' }), bark: toon({ color: '#6a4a32' }), metal: toon({ color: '#8d949c' }),
+};
+{ // ground under everything, road surface + markings + sidewalks + crossings
+  const lot = add(new THREE.PlaneGeometry(300, 240), Mcity.walk, 0, 0, 0, city, { cast: false }); lot.rotation.x = -Math.PI / 2;
+  const road = add(new THREE.PlaneGeometry(260, 13), Mcity.asphalt, 0, 0.02, 0, city, { cast: false }); road.rotation.x = -Math.PI / 2;
+  for (let x = -128; x < 128; x += 4.2) { const d = add(box(2.0, 0.03, 0.16), Mcity.line, x, 0.045, 0, city, { cast: false }); }
+  for (let z = -5.4; z <= 5.4; z += 0.9) { add(box(0.5, 0.03, 1.3), Mcity.line, -9, 0.05, z, city, { cast: false }); add(box(0.5, 0.03, 1.3), Mcity.line, 9, 0.05, z, city, { cast: false }); }
+  for (const s of [-1, 1]) {
+    add(tbox(260, 0.16, 4.6, 3), Mcity.walk, 0, 0.08, s * 8.9, city, { cast: false });
+    add(tbox(260, 0.2, 0.35, 2), Mcity.kerb, 0, 0.09, s * 6.7, city);
+    for (let x = -126; x < 126; x += 3.0) add(box(0.14, 0.1, 0.14), Mcity.kerb, x, 0.24, s * 6.62, city); // kerb ticks
+  }
+}
+// buildings (two rows) with shopfronts, awnings, signs, lit windows
+const cityWindows = [];
+{
+  const r = P.rng(77);
+  const bld = (x0, z, w, d, h, mat, sgn) => {
+    const g = new THREE.Group(); g.position.set(x0, 0, z); city.add(g);
+    add(tbox(w, h, d, 3), mat, 0, h / 2, 0, g);
+    add(tbox(w + 0.5, 0.4, d + 0.5, 2), Mcity.kerb, 0, h + 0.1, 0, g);            // roof lip
+    const fz = z > 0 ? -d / 2 - 0.06 : d / 2 + 0.06;                              // street-side face
+    const cols = Math.max(2, Math.round(w / 2.4)), rows = Math.max(2, Math.round(h / 3.0));
+    for (let i = 0; i < cols; i++) for (let j = 1; j < rows; j++) {
+      const lit = r() < 0.22;
+      const win = add(box(1.0, 1.35, 0.12), lit ? Mcity.winLit : Mcity.win, -w / 2 + (i + 0.5) * w / cols, 3.1 + j * (h - 3.6) / rows, fz, g, { cast: false });
+      if (lit) cityWindows.push(win);
+    }
+    // ground floor: shopfront glass + awning + sign (2 shops on wide buildings, 1 door otherwise)
+    const shops = w > 11 ? 2 : 1;
+    for (let k = 0; k < shops; k++) {
+      const cx = -w / 2 + (k + 0.5) * w / shops, sw = w / shops - 1.2;
+      add(box(sw, 2.5, 0.14), Mcity.glass, cx, 1.35, fz, g, { cast: false });
+      const aw = add(box(sw + 0.6, 0.14, 1.5), k % 2 ? Mcity.awn : Mcity.awnG, cx, 2.85, fz + (z > 0 ? 0.7 : -0.7), g); aw.rotation.x = (z > 0 ? 1 : -1) * 0.16;
+      const col = ['#e8b13a', '#c0303a', '#3f7a4a', '#e86e78'][Math.floor(r() * 4)];
+      const sign = add(box(sw * 0.8, 0.6, 0.12), Mcity.sign(col), cx, 3.7, fz, g, { cast: false });
+      cityWindows.push(sign);
+    }
+    add(box(1.1, 2.4, 0.14), M.door, shops === 1 ? 0 : w / 2 - 0.9, 1.2, fz, g, { cast: false });
+    // facade dressing: AC boxes
+    for (let k = 0; k < 3; k++) add(box(0.8, 0.5, 0.5), Mcity.metal, (r() - 0.5) * w * 0.8, 3 + r() * (h - 4), fz + (z > 0 ? -0.2 : 0.2), g, { cast: false });
+    return g;
+  };
+  // two rows of buildings facing the street
+  for (const zb of [17.5, -17.5]) {
+    let x = -118;
+    while (x < 118) {
+      const w = 10 + r() * 7, h = 8 + r() * 12, d = 9 + r() * 4;
+      bld(x + w / 2, zb > 0 ? zb + d / 2 : zb - d / 2, w, d, h, [Mcity.bA, Mcity.bB, Mcity.bC][Math.floor(r() * 3)], zb > 0 ? 1 : -1);
+      x += w + 1.5 + r() * 3;
+    }
+  }
+  // far skyline silhouettes
+  for (let i = 0; i < 26; i++) { const bw = 8 + r() * 14, bh = 14 + r() * 30; add(tbox(bw, bh, bw, 4), i % 2 ? Mcity.bC : Mcity.bB, -150 + r() * 300, bh / 2, (r() < 0.5 ? -1 : 1) * (55 + r() * 70), city, { cast: false }); }
+  // street trees on the sidewalks — VOICE short: north-side trees REMOVED (they stood
+  // at z=-9.6 right in the S4/S8 framings: x=-14 beside the truth-mic hero, x=34
+  // overlapping FRIEND2). South-side trees stay (behind the camera in this short).
+  for (let i = 0; i < 10; i++) { const sx = -110 + i * 24, s = i % 2 ? 1 : -1; if (s < 0) continue; const tr = add(new THREE.CylinderGeometry(0.12, 0.16, 1.6, 8), Mcity.bark, sx, 0.9, s * 9.6, city); const cr = add(new THREE.SphereGeometry(1.15, 10, 8), Mcity.green, sx, 2.5, s * 9.6, city); cr.scale.set(1.2, 0.9, 1.2); }
+}
+// streetlights, traffic lights, benches, bins
+for (let i = 0; i < 8; i++) {
+  const x = -105 + i * 30, s = i % 2 ? 1 : -1;
+  add(new THREE.CylinderGeometry(0.09, 0.12, 5.6, 8), Mcity.pole, x, 2.8, s * 7.9, city);
+  const arm = add(box(1.6, 0.12, 0.12), Mcity.pole, x + (s > 0 ? -0.8 : 0.8), 5.5, s * 7.9, city); arm.rotation.y = Math.PI / 2;
+  const head = add(box(0.5, 0.16, 0.3), Mcity.pole, x + (s > 0 ? -1.5 : 1.5), 5.45, s * 7.9, city);
+  add(box(0.36, 0.08, 0.22), Mcity.lamp, x + (s > 0 ? -1.5 : 1.5), 5.36, s * 7.9, city, { cast: false });
+}
+{ // traffic light at the crossing
+  add(new THREE.CylinderGeometry(0.09, 0.11, 3.4, 8), Mcity.pole, -10.8, 1.7, 8.6, city);
+  add(box(0.4, 1.1, 0.3), Mcity.pole, -10.8, 3.6, 8.6, city);
+  [['#c0303a', 3.95], ['#e8b13a', 3.6], ['#3f7a4a', 3.25]].forEach(([c, y]) => add(box(0.22, 0.22, 0.1), Mcity.sign(c), -10.8, y, 8.44, city, { cast: false }));
+}
+for (let i = 0; i < 5; i++) { const x = -80 + i * 38, s = i % 2 ? 1 : -1; if (s < 0) continue; // VOICE short: north-side benches removed — x=-4 sat directly behind the fork hero, x=34 occluded FRIEND2's legs
+  add(tbox(1.8, 0.08, 0.5, 1), M.wood, x, 0.55, s * 10.4, city); add(tbox(1.8, 0.5, 0.08, 1), M.wood, x, 0.5, s * 10.65, city);
+  add(new THREE.CylinderGeometry(0.26, 0.22, 0.8, 10), Mcity.metal, x + 2.2, 0.5, s * 10.3, city);
+}
+// ---------- cars: parked + moving (animated in worldState) ----------
+const mkCar = (col) => {
+  const g = new THREE.Group();
+  const body = add(tbox(2.3, 0.52, 1.06, 1), col, 0, 0.56, 0, g);
+  const cab = add(tbox(1.25, 0.5, 0.98, 1), col, -0.12, 1.05, 0, g);
+  add(box(1.0, 0.36, 0.86), Mcity.win, -0.12, 1.06, 0, g, { cast: false });
+  const wheels = [];
+  for (const [wx, wz] of [[-0.78, 0.56], [-0.78, -0.56], [0.78, 0.56], [0.78, -0.56]]) {
+    const wgeo = new THREE.CylinderGeometry(0.26, 0.26, 0.18, 12); wgeo.rotateX(Math.PI / 2);
+    wheels.push(add(wgeo, Mcity.tyre, wx, 0.27, wz, g));
+  }
+  for (const s of [-1, 1]) add(new THREE.SphereGeometry(0.09, 8, 6), Mcity.head, 1.16, 0.6, s * 0.36, g, { cast: false });
+  for (const s of [-1, 1]) add(new THREE.SphereGeometry(0.07, 8, 6), Mcity.tail, -1.16, 0.62, s * 0.36, g, { cast: false });
+  return { g, wheels };
+};
+const cars = [];      // moving: { g, wheels, x0, z, speed, dir }
+const parked = [];    // parked: { g, wheels }
+{
+  const cols = [Mcity.carA, Mcity.carB, Mcity.carC, Mcity.carD];
+  const r = P.rng(31);
+  const specs = [[-70, 5.6, 8, 1], [-30, 5.6, 6, 1], [25, 5.6, 9, 1], [60, 5.6, 7, 1], [-55, -5.6, 7, -1], [5, -5.6, 8, -1], [75, -5.6, 6, -1]];
+  for (const [x, z, sp, dir] of specs) {
+    const c = mkCar(cols[Math.floor(r() * 4)]); c.g.position.set(x, 0, z); if (dir < 0) c.g.rotation.y = Math.PI; city.add(c.g);
+    cars.push({ ...c, x0: x, z, speed: sp, dir, span: 260 });
+  }
+  for (const [x, z] of [[-90, 9.4], [-12, 9.4], [40, 9.4], [95, -9.4], [-45, -9.4]]) {
+    const c = mkCar(cols[Math.floor(r() * 4)]); c.g.position.set(x, 0, z); c.g.rotation.y = (z > 0 ? 0 : Math.PI) + (r() - 0.5) * 0.06; city.add(c.g);
+    parked.push(c);
+  }
+}
+
+// ============================================================================
+// MODERN ROOM WORLD (interior default — SKILL.md §6.6): floor, walls, window,
+// sofa, coffee table, TV, shelf, lamp, rug, plant, wall art. Ground y = 0.
+// ============================================================================
+const room = new THREE.Group(); scene.add(room); room.visible = false;
+const Mroom = {
+  floor: texM(P.planks(1), 1, 8), wall: texM(P.plaster(10), 1, 1), wall2: texM(P.plaster(20, 26), 1, 1),
+  sofa: toon({ color: '#7a8a6a' }), sofaD: toon({ color: '#66755a' }), table: toon({ color: '#8a5a34' }),
+  rug: toon({ color: '#c26a4a' }), tv: toon({ color: '#191d24' }), screen: new THREE.MeshToonMaterial({ gradientMap: grad, color: '#9fd4ff', emissive: '#9fd4ff', emissiveIntensity: 0.9 }),
+  shadeL: new THREE.MeshToonMaterial({ gradientMap: grad, color: '#fff2c8', emissive: '#ffe9a8', emissiveIntensity: 1.2 }),
+  book: (c) => toon({ color: c }), white: toon({ color: '#f2ede2' }),
+};
+{
+  const fl = add(new THREE.PlaneGeometry(18, 18), Mroom.floor, 0, 0.01, 0, room, { cast: false }); fl.rotation.x = -Math.PI / 2;
+  add(tbox(18, 4.6, 0.3, 3), Mroom.wall, 0, 2.3, -6.5, room);                       // back wall
+  add(tbox(0.3, 4.6, 18, 3), Mroom.wall2, -8.8, 2.3, 0, room);                      // side wall
+  for (const [w, x, z, ry] of [[18, 0, -6.3, 0], [18, -8.6, 0, Math.PI / 2]]) add(tbox(w, 0.18, 0.06, 1), Mroom.white, x, 0.12, z, room).rotation.y = ry; // skirting
+  // window on the back wall (city glow behind)
+  add(tbox(3.4, 2.2, 0.14, 2), Mroom.white, 2.2, 2.6, -6.32, room);
+  add(box(3.1, 1.9, 0.1), new THREE.MeshToonMaterial({ gradientMap: grad, color: '#cfe6f2', emissive: '#cfe6f2', emissiveIntensity: 0.55 }), 2.2, 2.6, -6.26, room, { cast: false });
+  add(box(0.08, 1.9, 0.12), Mroom.white, 2.2, 2.6, -6.24, room, { cast: false });
+  add(box(3.1, 0.08, 0.12), Mroom.white, 2.2, 2.6, -6.24, room, { cast: false });
+  // sofa + cushions
+  add(tbox(4.2, 0.5, 1.5, 1), Mroom.sofa, -3.4, 0.45, -4.4, room);
+  add(tbox(4.2, 1.3, 0.4, 1), Mroom.sofa, -3.4, 1.0, -5.05, room);
+  for (const s of [-1, 1]) add(tbox(0.4, 0.75, 1.5, 1), Mroom.sofa, -3.4 + s * 2.3, 0.6, -4.4, room);
+  for (const s of [-1, 0]) add(tbox(1.7, 0.28, 1.2, 1), Mroom.sofaD, -3.4 + s * 1.85, 0.82, -4.35, room);
+  // coffee table + mug + book
+  add(tbox(2.0, 0.1, 1.0, 1), Mroom.table, -3.2, 0.62, -2.6, room);
+  for (const [dx, dz] of [[-0.85, -0.4], [0.85, -0.4], [-0.85, 0.4], [0.85, 0.4]]) add(box(0.1, 0.55, 0.1), Mroom.table, -3.2 + dx, 0.3, -2.6 + dz, room);
+  add(new THREE.CylinderGeometry(0.14, 0.12, 0.22, 12), Mcity.glass, -2.8, 0.78, -2.55, room);
+  add(tbox(0.4, 0.08, 0.3, 1), Mroom.book('#3f6fb5'), -3.6, 0.72, -2.6, room);
+  // TV on stand (screen emissive; flickers via worldState)
+  add(tbox(1.8, 0.5, 0.5, 1), Mroom.table, 2.4, 0.3, -5.6, room);
+  add(tbox(2.4, 1.4, 0.14, 1), Mroom.tv, 2.4, 1.35, -5.7, room);
+  const scr = add(box(2.2, 1.2, 0.04), Mroom.screen, 2.4, 1.35, -5.6, room, { cast: false });
+  // shelf + books + plant
+  add(tbox(2.6, 0.08, 0.4, 1), Mroom.table, -6.2, 2.5, -6.1, room);
+  const bc = ['#c0303a', '#3f7a4a', '#e8b13a', '#3f6fb5', '#8c3b4a'];
+  for (let i = 0; i < 7; i++) add(box(0.09, 0.42, 0.3), Mroom.book(bc[i % 5]), -7.2 + i * 0.14, 2.78, -6.1, room, { cast: false });
+  add(new THREE.CylinderGeometry(0.18, 0.14, 0.3, 10), Mroom.sofaD, -5.5, 2.7, -6.1, room);
+  add(new THREE.SphereGeometry(0.28, 8, 8), Mcity.green, -5.5, 3.05, -6.1, room);
+  // floor lamp + rug + wall art
+  add(new THREE.CylinderGeometry(0.05, 0.16, 1.7, 8), Mcity.pole, 5.6, 0.85, -4.6, room);
+  add(new THREE.ConeGeometry(0.45, 0.5, 12, 1, true), Mroom.shadeL, 5.6, 1.85, -4.6, room);
+  const rug = add(new THREE.CircleGeometry(2.4, 24), Mroom.rug, -2.6, 0.03, -1.2, room, { cast: false }); rug.rotation.x = -Math.PI / 2; rug.scale.y = 0.72;
+  for (const [x, y, c] of [[-4.5, 2.9, '#e8b13a'], [0.5, 3.0, '#3f7a4a']]) { add(tbox(1.1, 1.4, 0.08, 1), Mroom.white, x, y, -6.3, room, { cast: false }); add(box(0.9, 1.2, 0.05), Mroom.book(c), x, y, -6.26, room, { cast: false }); }
+}
+
+
+
+// ============================================================================
+// GLASS WORLD (The Planet Where It Rains Glass): one continuous observatory
+// ridge along X with stations in narration order — observatory dome + telescope,
+// globe stands, lander ramp, sea panel, particle display, wind rail, rain
+// contrast, glass storm. The deep-blue planet disc hangs in the sky north-west;
+// the parent star glows low on the eastern horizon.
+// Driven by worldAt fields: planetK, heatK, seaK, particleK, windK, dropK,
+// steamK, glassK. Ground y = 0; actors stand at z ~ -11 on the north strip.
+// ============================================================================
+const glass = new THREE.Group(); scene.add(glass); glass.visible = false;
+// painted canvas textures (own, deterministic)
+const paintPlanet = () => { // deep-blue banded planet: cobalt body, bright equatorial haze band, dark poles
+  const c = document.createElement('canvas'); c.width = 512; c.height = 256; const g = c.getContext('2d');
+  const grd = g.createLinearGradient(0, 0, 0, 256);
+  grd.addColorStop(0, '#0a1a5a'); grd.addColorStop(0.25, '#1a4ad8'); grd.addColorStop(0.42, '#3a7af0');
+  grd.addColorStop(0.5, '#7ab8f8'); grd.addColorStop(0.58, '#3a7af0'); grd.addColorStop(0.75, '#1a4ad8'); grd.addColorStop(1, '#0a1a5a');
+  g.fillStyle = grd; g.fillRect(0, 0, 512, 256);
+  const r = P.rng(7);
+  for (let i = 0; i < 40; i++) { g.fillStyle = `rgba(255,255,255,${0.05 + r() * 0.12})`;
+    g.beginPath(); g.ellipse(r() * 512, 90 + r() * 76, 20 + r() * 50, 3 + r() * 6, 0, 0, 7); g.fill(); }
+  return c;
+};
+const paintEarth = () => { // blue oceans, green-brown continents, white cloud swirls
+  const c = document.createElement('canvas'); c.width = 256; c.height = 128; const g = c.getContext('2d');
+  g.fillStyle = '#2a6ab8'; g.fillRect(0, 0, 256, 128);
+  const r = P.rng(11);
+  for (let i = 0; i < 9; i++) { g.fillStyle = i % 2 ? '#3f7a4a' : '#7a8a4a';
+    g.beginPath(); g.ellipse(r() * 256, r() * 128, 12 + r() * 22, 8 + r() * 14, r() * 3, 0, 7); g.fill(); }
+  for (let i = 0; i < 14; i++) { g.fillStyle = `rgba(255,255,255,${0.35 + r() * 0.4})`;
+    g.beginPath(); g.ellipse(r() * 256, r() * 128, 10 + r() * 26, 2 + r() * 4, 0, 0, 7); g.fill(); }
+  return c;
+};
+const paintSea = () => { // calm blue ocean vista with a sun glint path
+  const c = document.createElement('canvas'); c.width = 512; c.height = 256; const g = c.getContext('2d');
+  const grd = g.createLinearGradient(0, 0, 0, 256);
+  grd.addColorStop(0, '#a8d0f0'); grd.addColorStop(0.35, '#5a9ad8'); grd.addColorStop(1, '#1a4a8a');
+  g.fillStyle = grd; g.fillRect(0, 0, 512, 256);
+  const r = P.rng(21);
+  for (let i = 0; i < 26; i++) { g.fillStyle = `rgba(255,255,255,${0.15 + r() * 0.25})`;
+    g.beginPath(); g.ellipse(r() * 512, 40 + r() * 200, 14 + r() * 40, 2 + r() * 3, 0, 0, 7); g.fill(); }
+  g.fillStyle = 'rgba(255,244,214,0.85)'; g.beginPath(); g.ellipse(256, 128, 60, 10, 0, 0, 7); g.fill(); // sun glint
+  g.fillStyle = 'rgba(255,244,214,0.5)'; g.beginPath(); g.ellipse(256, 150, 90, 7, 0, 0, 7); g.fill();
+  return c;
+};
+const Mglass = {
+  ground: texM(P.dirt(7), 30, 20, '#6a6a78'),
+  walk: toon({ color: '#8a8a96' }),
+  rock: toon({ color: '#4a4a58' }),
+  rockFar: toon({ color: '#8a9ab8' }),
+  dome: toon({ color: '#e8e8ee' }),
+  drum: texM(P.plaster(8), 1, 1, '#c8c8d2'),
+  tube: toon({ color: '#8a94a8' }),
+  tubeDark: toon({ color: '#3a3a4a' }),
+  pedestal: toon({ color: '#9a94a8' }),
+  planetMat: new THREE.MeshBasicMaterial({ map: P.tex(paintPlanet()), fog: false }),
+  planetHalo: new THREE.MeshBasicMaterial({ color: '#6aa8f0', transparent: true, opacity: 0.28, fog: false }),
+  earthMat: new THREE.MeshBasicMaterial({ map: P.tex(paintEarth()), fog: false }),
+  planetGlobeMat: new THREE.MeshBasicMaterial({ map: P.tex(paintPlanet()), fog: false }),
+  lander: toon({ color: '#c8c8c8' }),
+  landerDark: toon({ color: '#5a5a64' }),
+  scorch: new THREE.MeshBasicMaterial({ color: '#1a1210', transparent: true, opacity: 0.9 }),
+  heatGlow: new THREE.MeshBasicMaterial({ color: '#ff7a30', transparent: true, opacity: 0 }),
+  seaMat: new THREE.MeshBasicMaterial({ map: P.tex(paintSea()), transparent: true, opacity: 1 }),
+  hazeMat: new THREE.MeshBasicMaterial({ color: '#c8d8e8', transparent: true, opacity: 0 }), // pale haze: the dissolve must read as different from the sea
+  frame: toon({ color: '#3a3f4a' }),
+  column: new THREE.MeshBasicMaterial({ color: '#b8d8f0', transparent: true, opacity: 0.28 }),
+  columnBase: toon({ color: '#7a8494' }),
+  shard: new THREE.MeshBasicMaterial({ color: '#cfe8ff', transparent: true, opacity: 0.95 }),
+  shardHot: new THREE.MeshBasicMaterial({ color: '#ff9a50', transparent: true, opacity: 0.9 }),
+  particle: new THREE.MeshBasicMaterial({ color: '#e8f4ff', transparent: true, opacity: 0.95 }),
+  rail: toon({ color: '#8a94a8' }),
+  post: toon({ color: '#6a4a32' }),
+  puff: new THREE.MeshBasicMaterial({ color: '#d8e0e8', transparent: true, opacity: 0.95, fog: false }), // grey-blue cloud, not a white balloon
+  drop: new THREE.MeshBasicMaterial({ color: '#7ab8e8', transparent: true, opacity: 0.95 }),
+  steam: new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0 }),
+};
+{ // ground + walkway (extend far beyond every framing)
+  const g = add(new THREE.PlaneGeometry(800, 900), Mglass.ground, 0, 0, -300, glass, { cast: false }); g.rotation.x = -Math.PI / 2; g.receiveShadow = false; // spans x -400..+400, z -750..+150; receiveShadow OFF: the sun's shadow camera covers only +/-38 m around the focus, so ground beyond it fell into false shadow and rendered as a black band at the horizon (pixel-sampled: (30,25,31) at 42-67 m vs brown (52,39,28) inside the frustum)
+  const w = add(new THREE.PlaneGeometry(280, 4.2), Mglass.walk, 0, 0.02, -6.5, glass, { cast: false }); w.rotation.x = -Math.PI / 2;
+  // scattered rocks along the ridge (kept clear of the hero stations)
+  const r = P.rng(31);
+  for (let i = 0; i < 26; i++) {
+    const x = -75 + r() * 150, z = -4 - r() * 26;
+    if (Math.abs(x + 52) < 5 || Math.abs(x + 40) < 4 || Math.abs(x + 28) < 5 || Math.abs(x + 16) < 4 || Math.abs(x + 4) < 4 || Math.abs(x - 8) < 4 || Math.abs(x - 20) < 4 || Math.abs(x - 32) < 5) continue;
+    const s = 0.3 + r() * 0.9;
+    const rock = add(new THREE.DodecahedronGeometry(s, 0), Mglass.rock, x, s * 0.4, z, glass, { cast: false });
+    rock.rotation.set(r() * 3, r() * 3, r() * 3); rock.scale.y = 0.6;
+  }
+  // two dressing rocks near the sparse S7 rain station (the scatter skips |x-20|<4)
+  for (const [rx, rz, rs] of [[17, -13, 0.55], [23, -9, 0.4]]) {
+    const rock = add(new THREE.DodecahedronGeometry(rs, 0), Mglass.rock, rx, rs * 0.4, rz, glass, { cast: false });
+    rock.rotation.set(1, 2, 0.5); rock.scale.y = 0.6;
+  }
+  for (let i = 0; i < 10; i++) { const a = r() * Math.PI * 2, d = 240 + r() * 140;
+    const h = add(new THREE.SphereGeometry(40 + r() * 40, 20, 10), Mglass.rockFar, Math.cos(a) * d, -12, -20 + Math.sin(a) * d, glass, { cast: false }); h.scale.y = 0.35 + r() * 0.2; }
+  for (let i = 0; i < 6; i++) { const a = r() * Math.PI, d = 520 + r() * 160, hh = 60 + r() * 40;
+    add(new THREE.ConeGeometry(90 + r() * 50, hh, 7), M.mount, Math.cos(a) * d, hh / 2 - 5, -260 - Math.sin(a) * d * 0.3, glass, { cast: false }); }
+}
+// ---- the planet disc in the sky (north-west, on the P1 look axis) ----
+const planetDisc = new THREE.Group(); planetDisc.position.set(-124, 24, -95); glass.add(planetDisc);
+const planetBall = add(new THREE.SphereGeometry(16, 32, 24), Mglass.planetMat, 0, 0, 0, planetDisc, { cast: false });
+const planetHalo = add(new THREE.SphereGeometry(17.2, 32, 24), Mglass.planetHalo, 0, 0, 0, planetDisc, { cast: false });
+planetHalo.userData.ndSkip = true;
+// stars: small white points parented to the sky sphere (visible in this night scene)
+{
+  const n = 400, pos = new Float32Array(n * 3), r = P.rng(41);
+  for (let i = 0; i < n; i++) { const a = r() * Math.PI * 2, e = r() * Math.PI * 0.45 + 0.05;
+    pos[i * 3] = Math.cos(a) * Math.cos(e) * 1150; pos[i * 3 + 1] = Math.sin(e) * 1150; pos[i * 3 + 2] = Math.sin(a) * Math.cos(e) * 1150; }
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const stars = new THREE.Points(geo, new THREE.PointsMaterial({ color: '#ffffff', size: 3.2, sizeAttenuation: false, transparent: true, opacity: 1.0, fog: false }));
+  stars.userData.ndSkip = true; sky.add(stars);
+}
+// ---- S1 observatory: white dome + drum + telescope tube on a mount ----
+{
+  const g = new THREE.Group(); g.position.set(-52, 0, -17); glass.add(g);
+  add(new THREE.CylinderGeometry(3.2, 3.4, 2.2, 16), Mglass.drum, 0, 1.1, 0, g);
+  const dome = add(new THREE.SphereGeometry(3.2, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), Mglass.dome, 0, 2.2, 0, g);
+  add(box(0.6, 1.6, 0.2), Mglass.tubeDark, 0.8, 3.6, 3.1, g, { cast: false }); // dome slit (narrow — a wide black slab read as a monolith)
+  add(box(1.2, 1.6, 0.15), Mglass.tubeDark, 0, 0.8, 3.45, g, { cast: false }); // door
+}
+const telescope = new THREE.Group(); telescope.position.set(-52, 1.2, -13.2); telescope.rotation.z = 0.7; glass.add(telescope);
+// (No 3D tube and no mount post: the hero's card-drawn tube IS the telescope at
+// this station — a 3D tube doubled it, and the post read as a stray grey pillar.)
+// ---- S2 globe stands: Earth globe + HD 189733b globe on pedestals, flanking the hero (not behind his head) ----
+for (const [x, mat] of [[-41.3, Mglass.earthMat], [-38.7, Mglass.planetGlobeMat]]) {
+  add(new THREE.CylinderGeometry(0.22, 0.3, 1.0, 10), Mglass.pedestal, x, 0.5, -11.3, glass);
+  const gl = add(new THREE.SphereGeometry(0.38, 24, 18), mat, x, 1.45, -11.3, glass, { cast: false });
+  gl.userData.spin = true;
+}
+// ---- S3 lander: body + legs + ramp down to the ridge + scorched patch ----
+const lander = new THREE.Group(); lander.position.set(-28, 0, -14.5); glass.add(lander);
+add(tbox(1.8, 1.3, 1.8, 1), Mglass.lander, 0, 1.35, 0, lander);
+add(tbox(1.2, 0.5, 1.2, 1), Mglass.landerDark, 0, 0.55, 0, lander);
+add(box(1.4, 0.4, 0.06), Mglass.tubeDark, 0, 1.6, 0.93, lander, { cast: false }); // window strip (the plain box read as cardboard)
+add(box(0.5, 0.08, 0.5), Mglass.rail, -0.5, 2.05, -0.3, lander, { cast: false }); // roof dish base
+add(new THREE.CylinderGeometry(0.02, 0.3, 0.25, 12), Mglass.tubeDark, -0.5, 2.2, -0.3, lander, { cast: false }); // dish
+for (const [sx, sz] of [[-0.8, -0.8], [0.8, -0.8], [-0.8, 0.8], [0.8, 0.8]]) {
+  const leg = add(new THREE.CylinderGeometry(0.07, 0.07, 0.9, 6), Mglass.rail, sx, 0.45, sz, lander); leg.rotation.z = sx > 0 ? -0.25 : 0.25;
+}
+const ramp = add(new THREE.PlaneGeometry(1.1, 2.6), Mglass.landerDark, -28, 0.35, -12.2, glass, { cast: false });
+ramp.rotation.x = -Math.PI / 2 + 0.35; ramp.rotation.z = 0;
+const scorch = add(new THREE.CircleGeometry(2.6, 24), Mglass.scorch, -28, 0.03, -12.5, glass, { cast: false });
+scorch.rotation.x = -Math.PI / 2;
+const heatGlow = add(new THREE.CircleGeometry(2.0, 24), Mglass.heatGlow, -28, 0.05, -12.5, glass, { cast: false });
+heatGlow.rotation.x = -Math.PI / 2; heatGlow.userData.ndSkip = true;
+// ---- S4 sea panel: framed calm-ocean vista that dissolves into haze (smaller + further back so it stops filling the frame like a billboard) ----
+const seaFrame = new THREE.Group(); seaFrame.position.set(-16, 0, -15); glass.add(seaFrame);
+add(tbox(3.8, 2.5, 0.18, 1), Mglass.frame, 0, 1.45, 0, seaFrame);
+const seaPanel = add(new THREE.PlaneGeometry(3.4, 2.1), Mglass.seaMat, -16, 1.45, -14.88, glass, { cast: false });
+seaPanel.userData.ndSkip = true;
+const seaHaze = add(new THREE.PlaneGeometry(3.4, 2.1), Mglass.hazeMat, -16, 1.45, -14.86, glass, { cast: false });
+seaHaze.userData.ndSkip = true;
+// ---- S5 particle display: glass column with swirling silicate particles + shard on the stand ----
+const particleGroup = new THREE.Group(); particleGroup.position.set(-4, 0, -13.2); glass.add(particleGroup);
+add(new THREE.CylinderGeometry(0.35, 0.45, 0.8, 12), Mglass.columnBase, 0, 0.4, 0, particleGroup); // slim base: the wide one read as a giant grey bin
+const particleColumn = add(new THREE.CylinderGeometry(0.5, 0.5, 1.9, 16, 1, true), Mglass.column, 0, 2.05, 0, particleGroup, { cast: false });
+particleColumn.userData.ndSkip = true;
+const particleSwirl = new THREE.Group(); particleSwirl.position.set(0, 2.05, 0); particleGroup.add(particleSwirl);
+{
+  const r = P.rng(51);
+  for (let i = 0; i < 14; i++) {
+    const a = r() * Math.PI * 2, rr = 0.1 + r() * 0.28, y = (r() - 0.5) * 1.6;
+    const pt = add(new THREE.TetrahedronGeometry(0.07 + r() * 0.05), Mglass.particle, Math.cos(a) * rr, y, Math.sin(a) * rr, particleSwirl, { cast: false });
+    pt.userData.ndSkip = true;
+  }
+}
+const shardStand = add(new THREE.OctahedronGeometry(0.22), Mglass.shard, -4, 1.35, -11.9, glass, { cast: false });
+shardStand.scale.set(1, 1.8, 0.5); shardStand.userData.ndSkip = true;
+// ---- S6 wind rail + anemometer ----
+{
+  const g = new THREE.Group(); g.position.set(8, 0, -12.2); glass.add(g);
+  add(new THREE.CylinderGeometry(0.06, 0.06, 2.4, 8), Mglass.rail, -1.1, 1.0, 0, g);
+  add(new THREE.CylinderGeometry(0.06, 0.06, 2.4, 8), Mglass.rail, 1.1, 1.0, 0, g);
+  // (No 3D rail bar: the hero's card-drawn rail IS the grip surface — the 3D bar
+  // ran diagonally across the frame behind him and read as a stray pipe. Posts stay.)
+  // const bar = add(new THREE.CylinderGeometry(0.05, 0.05, 2.4, 8), Mglass.rail, 0, 1.05, 0, g); bar.rotation.z = Math.PI / 2;
+}
+const anemometer = new THREE.Group(); anemometer.position.set(10.5, 0, -12.5); glass.add(anemometer);
+add(new THREE.CylinderGeometry(0.07, 0.09, 2.2, 8), Mglass.rail, 0, 1.1, 0, anemometer);
+const anemoCups = new THREE.Group(); anemoCups.position.set(0, 2.3, 0); anemometer.add(anemoCups);
+for (let i = 0; i < 3; i++) {
+  const a = (i / 3) * Math.PI * 2;
+  const arm = add(box(0.7, 0.04, 0.04), Mglass.rail, Math.cos(a) * 0.35, 0, Math.sin(a) * 0.35, anemoCups, { cast: false });
+  arm.rotation.y = -a;
+  add(new THREE.SphereGeometry(0.12, 10, 8), Mglass.tubeDark, Math.cos(a) * 0.7, 0, Math.sin(a) * 0.7, anemoCups, { cast: false });
+}
+// ---- S7 rain contrast: small cloud puff overhead + falling drop + steam (puff shrunk: it read as a giant white balloon) ----
+const puffGroup = new THREE.Group(); puffGroup.position.set(19.5, 4.8, -12.8); glass.add(puffGroup); // above the hero, on the P8 look axis (at 22,5.2,-15 it fell outside the frame)
+for (const [dx, dy, s] of [[-0.3, 0, 0.4], [0, 0.15, 0.5], [0.32, 0, 0.36]]) {
+  const puff = add(new THREE.SphereGeometry(s, 12, 8), Mglass.puff, dx, dy, 0, puffGroup, { cast: false });
+  puff.userData.ndSkip = true;
+}
+const dropMesh = add(new THREE.SphereGeometry(0.09, 10, 8), Mglass.drop, 20.5, 4.8, -12.6, glass, { cast: false });
+dropMesh.scale.set(1, 1.6, 1); dropMesh.visible = false; dropMesh.userData.ndSkip = true;
+const steamMesh = add(new THREE.SphereGeometry(0.16, 10, 8), Mglass.steam, 20, 1.1, -11.6, glass, { cast: false });
+steamMesh.userData.ndSkip = true;
+// ---- S8 glass storm: wooden post with shards stuck quivering in it ----
+const stormPost = new THREE.Group(); stormPost.position.set(34.5, 0, -12.3); glass.add(stormPost);
+add(tbox(0.35, 2.2, 0.35, 1), Mglass.post, 0, 1.1, 0, stormPost);
+const stuckShards = [];
+for (const [dx, dy, rz] of [[-0.1, 1.7, 0.5], [0.12, 1.35, -0.4], [0, 1.0, 0.35]]) {
+  const sh = add(new THREE.OctahedronGeometry(0.16), Mglass.shard, dx, dy, 0.22, stormPost, { cast: false });
+  sh.scale.set(2.2, 0.5, 0.5); sh.rotation.z = rz; sh.userData.baseRz = rz; sh.userData.ndSkip = true; stuckShards.push(sh);
+}
+// wind sock near the storm station, moved east out of the P9 framing's left edge (it read as a stray red arrow) + shrunk
+const windSock = new THREE.Group(); windSock.position.set(38.5, 0, -14); glass.add(windSock);
+add(new THREE.CylinderGeometry(0.06, 0.08, 3.0, 8), Mglass.rail, 0, 1.5, 0, windSock);
+const sockCone = add(new THREE.ConeGeometry(0.22, 1.1, 10, 1, true), toon({ color: '#c06048' }), 0.65, 3.0, 0, windSock, { cast: false });
+sockCone.rotation.z = -Math.PI / 2;
+
+// ============================================================================
+// VOICE WORLD ("Why You Hate the Sound of Your Own Voice"): props layered onto
+// the kit's city street — the street itself is the continuous map; these props
+// are the stations in narration order along the north sidewalk (z ≈ -10):
+// bench (S1) -> handheld mic (S2) -> cheap speaker on a crate (S3) ->
+// studio "truth" mic + green check board (S4) -> AIR/BONE signpost (S5) ->
+// ear display panel (S6) -> skull display panel (S7) -> Earth globe (S9).
+// The two-paths mechanism is colour-coded throughout: AIR = thin fast BLUE
+// rings travelling OUTSIDE the head; BONE = thick slow ORANGE rings travelling
+// INSIDE the skull panel. Driven by worldAt fields: playK, cringeK, micK,
+// shakeK, truthK, forkK, airK, boneK, listenK, globeK.
+// ============================================================================
+const voice = new THREE.Group(); scene.add(voice); voice.visible = false;
+const tubeBetween = (a, b, r, mat, parent) => { // thin cylinder stretched between two points
+  const d = new THREE.Vector3().subVectors(b, a), len = d.length();
+  const m = add(new THREE.CylinderGeometry(r, r, len, 8), mat, (a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2, parent, { cast: false });
+  m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()); return m;
+};
+const paintLabel = (text, bg, fg) => { // arrow-board label, e.g. "AIR ->"
+  const c = document.createElement('canvas'); c.width = 256; c.height = 80; const g = c.getContext('2d');
+  g.fillStyle = bg; g.fillRect(0, 0, 256, 80); g.fillStyle = fg; g.font = 'bold 44px sans-serif';
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 128, 42); return c;
+};
+const paintEar = () => { // side-view ear, sound entering from the LEFT: pinna -> canal -> eardrum -> ossicles -> cochlea
+  // ROUND 2 (f575): the canal + cochlea sat at canvas x 300-460 — off-frame right in the narrow portrait framing. Everything now fits in canvas x 40-380.
+  const c = document.createElement('canvas'); c.width = 512; c.height = 256; const g = c.getContext('2d');
+  g.fillStyle = '#e8f0f8'; g.fillRect(0, 0, 512, 256);
+  g.strokeStyle = '#2a2a34'; g.fillStyle = '#f5c9a0'; g.lineWidth = 6; g.lineCap = 'round';
+  // pinna: outer helix + inner ridge + lobe (BIG — fills the left 60% of the canvas)
+  g.beginPath(); g.ellipse(170, 125, 70, 92, -0.15, Math.PI * 0.15, Math.PI * 1.85); g.fill(); g.stroke();
+  g.beginPath(); g.ellipse(170, 125, 48, 66, -0.15, Math.PI * 0.2, Math.PI * 1.8); g.stroke();
+  g.beginPath(); g.ellipse(155, 200, 28, 22, 0, 0, 7); g.fill(); g.stroke(); // earlobe
+  // concha bowl + SHORT canal stub running right to the eardrum
+  g.beginPath(); g.ellipse(200, 128, 24, 28, 0, 0, 7); g.fillStyle = '#e8b88a'; g.fill(); g.stroke();
+  g.fillStyle = '#f5c9a0';
+  g.beginPath(); g.moveTo(218, 115); g.lineTo(298, 122); g.lineTo(298, 142); g.lineTo(218, 148); g.closePath(); g.fill(); g.stroke();
+  // eardrum disc
+  g.beginPath(); g.ellipse(304, 132, 9, 20, 0, 0, 7); g.fillStyle = '#d8a878'; g.fill(); g.stroke();
+  // ossicles: three tiny bones (malleus, incus, stapes)
+  g.fillStyle = '#8a6a4a';
+  g.beginPath(); g.arc(326, 126, 6, 0, 7); g.fill();
+  g.beginPath(); g.arc(342, 136, 5, 0, 7); g.fill();
+  g.beginPath(); g.arc(356, 128, 4, 0, 7); g.fill();
+  // cochlea: small 2.5-turn snail spiral BELOW the canal (inside the visible zone)
+  g.strokeStyle = '#3a6ab8'; g.lineWidth = 6;
+  g.beginPath();
+  for (let a = 0; a <= Math.PI * 5; a += 0.25) { const r = 20 - a * 2; const x = 330 + Math.cos(a) * r, y = 200 + Math.sin(a) * r * 0.85; a === 0 ? g.moveTo(x, y) : g.lineTo(x, y); }
+  g.stroke();
+  g.fillStyle = '#2a2a34'; g.font = 'bold 26px sans-serif'; g.textAlign = 'left';
+  g.fillText('AIR', 20, 36); g.fillText('cochlea', 300, 240);
+  return c;
+};
+const paintSkull = () => { // side-profile skull, facing LEFT: cranium dome, eye socket, teeth, jaw, cochlea
+  // ROUND 2 (f650): the skull sat at canvas x 150-396 — its face/teeth/jaw were off-frame right. Redrawn smaller, centred at canvas x 180 (spans 60-320, inside the visible zone).
+  const c = document.createElement('canvas'); c.width = 512; c.height = 256; const g = c.getContext('2d');
+  g.fillStyle = '#f0e8d8'; g.fillRect(0, 0, 512, 256);
+  g.strokeStyle = '#2a2a34'; g.fillStyle = '#f8f4ea'; g.lineWidth = 6; g.lineCap = 'round'; g.lineJoin = 'round';
+  // cranium dome + face profile
+  g.beginPath(); g.moveTo(110, 235); g.lineTo(110, 150);
+  g.arc(185, 135, 75, Math.PI * 0.95, Math.PI * 1.98); // dome
+  g.lineTo(255, 60); g.lineTo(280, 75); g.lineTo(275, 105); // brow -> nose bridge
+  g.lineTo(283, 122); g.lineTo(270, 135); // nose tip -> under nose
+  g.lineTo(280, 160); g.lineTo(262, 170); // upper lip -> mouth
+  g.lineTo(270, 195); g.lineTo(240, 208); g.lineTo(210, 228); g.closePath(); g.fill(); g.stroke();
+  // eye socket
+  g.beginPath(); g.ellipse(235, 115, 18, 14, 0, 0, 7); g.fillStyle = '#2a2a34'; g.fill();
+  // teeth row
+  g.fillStyle = '#ffffff'; g.strokeStyle = '#2a2a34'; g.lineWidth = 2;
+  for (let i = 0; i < 6; i++) g.fillRect(228 + i * 8, 178, 7, 11);
+  // mandible (lower jaw) hinged at the ear
+  g.beginPath(); g.moveTo(210, 228); g.lineTo(125, 228); g.lineTo(118, 205); g.lineTo(170, 195); g.lineTo(210, 205); g.closePath();
+  g.fillStyle = '#efe6d0'; g.fill(); g.strokeStyle = '#2a2a34'; g.lineWidth = 5; g.stroke();
+  // temporal bone + cochlea (where the bone route ends)
+  g.beginPath(); g.ellipse(165, 145, 12, 9, 0, 0, 7); g.fillStyle = '#d8c8a8'; g.fill(); g.stroke();
+  g.strokeStyle = '#e06a1a'; g.lineWidth = 5;
+  g.beginPath();
+  for (let a = 0; a <= Math.PI * 5; a += 0.25) { const r = 16 - a * 1.6, x = 165 + Math.cos(a) * r, y = 145 + Math.sin(a) * r * 0.85; a === 0 ? g.moveTo(x, y) : g.lineTo(x, y); }
+  g.stroke();
+  g.fillStyle = '#2a2a34'; g.font = 'bold 26px sans-serif'; g.textAlign = 'left';
+  g.fillText('BONE', 20, 36); g.fillText('cochlea', 250, 242);
+  return c;
+};
+const Mvoice = {
+  micBody: toon({ color: '#3a3f4a' }), micGrille: toon({ color: '#8a94a8' }), stand: toon({ color: '#2a2d34' }),
+  crate: toon({ color: '#8a6a42' }), speaker: toon({ color: '#3a3f4a' }), speakerDark: toon({ color: '#1a1d24' }),
+  frame: toon({ color: '#3a3f4a' }), benchWood: toon({ color: '#7a5434' }),
+  earMat: new THREE.MeshBasicMaterial({ map: P.tex(paintEar()), transparent: false }),
+  skullMat: new THREE.MeshBasicMaterial({ map: P.tex(paintSkull()), transparent: false }),
+  checkMat: new THREE.MeshBasicMaterial({ color: '#2a8a3a', transparent: true, opacity: 0 }), // green check: lights on "truth."
+  checkBoard: toon({ color: '#2a2d34' }),
+  airRing: new THREE.MeshBasicMaterial({ color: '#3a7ad8', transparent: true, opacity: 0 }),
+  boneRing: new THREE.MeshBasicMaterial({ color: '#e06a1a', transparent: true, opacity: 0 }),
+  airLabel: new THREE.MeshBasicMaterial({ map: P.tex(paintLabel('←  AIR', '#2a5aa8', '#ffffff')) }), // ROUND 2: arrows pointed INWARD (AIR ->, <- BONE) — swapped to point outward from the fork
+  boneLabel: new THREE.MeshBasicMaterial({ map: P.tex(paintLabel('BONE  →', '#c85a10', '#ffffff')) }),
+};
+// ---- S1 bench (hero sits/stands by it while listening) ----
+{
+  const g = new THREE.Group(); g.position.set(-54.5, 0, -12.8); voice.add(g);
+  add(tbox(1.8, 0.08, 0.5, 1), Mvoice.benchWood, 0, 0.55, 0, g);
+  add(tbox(1.8, 0.5, 0.08, 1), Mvoice.benchWood, 0, 0.5, -0.25, g);
+  for (const dx of [-0.8, 0.8]) add(box(0.1, 0.55, 0.45), Mvoice.stand, dx, 0.28, 0, g);
+}
+// ---- S2 handheld mic on a straight stand (pole at x=-39.7 so the hero's R grab [433,486] lands on it) ----
+const micStand2 = new THREE.Group(); micStand2.position.set(-39.7, 0, -10.4); voice.add(micStand2);
+add(new THREE.CylinderGeometry(0.22, 0.26, 0.06, 12), Mvoice.stand, 0, 0.03, 0, micStand2);
+add(new THREE.CylinderGeometry(0.035, 0.035, 1.5, 8), Mvoice.stand, 0, 0.78, 0, micStand2);
+tubeBetween(new THREE.Vector3(-39.7, 1.5, -10.4), new THREE.Vector3(-39.45, 1.5, -9.55), 0.025, Mvoice.stand, voice);
+add(new THREE.CylinderGeometry(0.05, 0.06, 0.34, 10), Mvoice.micBody, -39.45, 1.45, -9.55, voice); // ROUND 2 (f220): the mic head sat ON the hero's face — moved 0.55 m right of his mouth, vertical
+const micGrille2 = add(new THREE.SphereGeometry(0.085, 14, 10), Mvoice.micGrille, -39.45, 1.66, -9.55, voice, { cast: false });
+// ---- S3 cheap speaker on a wooden crate (3D speaker hides while the hero holds the card-drawn one, f311-362) ----
+const crate3 = new THREE.Group(); crate3.position.set(-28, 0, -9.3); voice.add(crate3);
+add(tbox(0.45, 0.45, 0.45, 1), Mvoice.crate, 0, 0.225, 0, crate3);
+const speaker3 = new THREE.Group(); speaker3.position.set(-28, 0.53, -9.3); voice.add(speaker3);
+add(tbox(0.24, 0.17, 0.15, 1), Mvoice.speaker, 0, 0.085, 0, speaker3);
+add(new THREE.CylinderGeometry(0.05, 0.05, 0.02, 12), Mvoice.speakerDark, 0, 0.085, 0.08, speaker3, { cast: false }).rotation.x = Math.PI / 2;
+add(new THREE.SphereGeometry(0.012, 8, 6), new THREE.MeshBasicMaterial({ color: '#c0303a' }), 0.09, 0.14, 0.08, speaker3, { cast: false });
+// ---- S4 studio condenser mic on a boom + pop filter + green check board ----
+const micStand4 = new THREE.Group(); micStand4.position.set(-17.2, 0, -11); voice.add(micStand4);
+add(new THREE.CylinderGeometry(0.24, 0.28, 0.06, 12), Mvoice.stand, 0, 0.03, 0, micStand4);
+add(new THREE.CylinderGeometry(0.04, 0.04, 1.7, 8), Mvoice.stand, 0, 0.88, 0, micStand4);
+tubeBetween(new THREE.Vector3(-17.2, 1.68, -11), new THREE.Vector3(-16.2, 1.55, -9.7), 0.03, Mvoice.stand, voice);
+add(new THREE.CylinderGeometry(0.09, 0.1, 0.36, 12), Mvoice.micBody, -16.2, 1.45, -9.7, voice);
+const micGrille4 = add(new THREE.SphereGeometry(0.12, 16, 12), Mvoice.micGrille, -16.2, 1.68, -9.7, voice, { cast: false });
+const shockRing = add(new THREE.TorusGeometry(0.13, 0.015, 8, 20), Mvoice.stand, -16.2, 1.45, -9.7, voice, { cast: false });
+shockRing.rotation.x = Math.PI / 2;
+const popFilter = add(new THREE.CircleGeometry(0.16, 20), new THREE.MeshBasicMaterial({ color: '#1a1d24', transparent: true, opacity: 0.55, side: THREE.DoubleSide }), -16.2, 1.5, -9.42, voice, { cast: false });
+popFilter.userData.ndSkip = true;
+const checkBoard = new THREE.Group(); checkBoard.position.set(-16.5, 0, -12.8); voice.add(checkBoard); // ROUND 2 (f437): the board at (-13.8,-12.6) was 26deg off-axis — outside the narrow portrait frame; moved onto the look axis above the hero. ROUND 3: the 1.1 m board at x=-16 was still cut off at the right edge — shrunk to 0.9 and moved to -16.5
+add(tbox(0.9, 0.9, 0.08, 1), Mvoice.checkBoard, 0, 2.0, 0, checkBoard);
+const checkFace = add(new THREE.PlaneGeometry(0.8, 0.8), Mvoice.checkMat, -16.5, 2.0, -12.75, voice, { cast: false });
+checkFace.userData.ndSkip = true;
+// (the check mark itself is painted by the green face + a white tick drawn on a canvas below)
+{
+  const c = document.createElement('canvas'); c.width = 128; c.height = 128; const g = c.getContext('2d');
+  g.strokeStyle = '#ffffff'; g.lineWidth = 16; g.lineCap = 'round'; g.lineJoin = 'round';
+  g.beginPath(); g.moveTo(28, 66); g.lineTo(54, 92); g.lineTo(102, 34); g.stroke();
+  const tick = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.7), new THREE.MeshBasicMaterial({ map: P.tex(c), transparent: true, opacity: 0 }));
+  tick.position.set(-16.5, 2.0, -12.74); tick.userData.ndSkip = true; voice.add(tick); Mvoice.checkTick = tick.material;
+}
+// ---- S5 signpost: blue AIR arrow left, orange BONE arrow right ----
+const signpost = new THREE.Group(); signpost.position.set(-4.6, 0, -11.0); voice.add(signpost); // ROUND 2 (f530): BONE arrow was 14.8deg off-axis — cut off; arrows shrunk 1.7->1.2 m and pulled to +/-0.65 so both fit the narrow frame
+add(new THREE.CylinderGeometry(0.06, 0.08, 2.7, 8), Mvoice.stand, 0, 1.35, 0, signpost);
+const airArrow = add(box(1.2, 0.5, 0.08), Mvoice.airLabel, -0.65, 2.2, 0, signpost, { cast: false });
+const boneArrow = add(box(1.2, 0.5, 0.08), Mvoice.boneLabel, 0.65, 1.65, 0, signpost, { cast: false });
+airArrow.userData.baseY = 2.2; boneArrow.userData.baseY = 1.65;
+// ---- S6 ear display panel (framed board, painted ear) ----
+const earFrame = new THREE.Group(); earFrame.position.set(8, 0, -15); voice.add(earFrame);
+add(tbox(3.8, 2.5, 0.18, 1), Mvoice.frame, 0, 1.45, 0, earFrame);
+const earPanel = add(new THREE.PlaneGeometry(3.4, 2.1), Mvoice.earMat, 8, 1.45, -14.88, voice, { cast: false });
+earPanel.userData.ndSkip = true;
+// ---- S7 skull display panel (framed board, painted skull cross-section) ----
+const skullFrame = new THREE.Group(); skullFrame.position.set(19, 0, -15); voice.add(skullFrame); // ROUND 2 (f650): panel was +2.78 m off the look ray — the skull's face/teeth were off-frame; moved to x=19
+add(tbox(3.8, 2.5, 0.18, 1), Mvoice.frame, 0, 1.45, 0, skullFrame);
+const skullPanel = add(new THREE.PlaneGeometry(3.4, 2.1), Mvoice.skullMat, 19, 1.45, -14.88, voice, { cast: false });
+skullPanel.userData.ndSkip = true;
+// ---- S9 Earth globe on a stand (reuses the glass world's Earth texture) ----
+const globeStand = new THREE.Group(); globeStand.position.set(44, 0, -12); voice.add(globeStand);
+add(new THREE.CylinderGeometry(0.16, 0.2, 0.9, 10), Mglass.pedestal, 0, 0.45, 0, globeStand); // ROUND 2 (f865): the 0.22/0.3 pedestal read as a big grey traffic cone — slimmed
+const globeBall = add(new THREE.SphereGeometry(0.38, 24, 18), Mglass.earthMat, 44, 1.32, -12, voice, { cast: false });
+globeBall.userData.ndSkip = true;
+// ---- wave rings: AIR = thin fast blue tori travelling mouth -> panel (S6) and hero -> friends (S8); BONE = thick slow orange tori pulsing at the skull panel (S7) ----
+const airRings = [], airRingsF = [], boneRings = [];
+for (let i = 0; i < 3; i++) {
+  const r = add(new THREE.TorusGeometry(0.35, 0.028, 8, 32), Mvoice.airRing.clone(), 8, 1.45, -9.8, voice, { cast: false });
+  r.userData.ndSkip = true; airRings.push(r);
+  const rf = add(new THREE.TorusGeometry(0.35, 0.028, 8, 32), Mvoice.airRing.clone(), 32, 1.45, -10.2, voice, { cast: false });
+  rf.userData.ndSkip = true; airRingsF.push(rf);
+  const rb = add(new THREE.TorusGeometry(0.5, 0.06, 8, 32), Mvoice.boneRing.clone(), 18.5, 1.5, -14.7, voice, { cast: false }); // ROUND 2 (f650): the orange rings sat at x=20, off-frame — moved onto the skull drawing
+  rb.userData.ndSkip = true; boneRings.push(rb);
+}
+
+// ============================================================================
+// BATTERY layer for short #6 (this short's own props on the city street):
+// bench (S1) -> live % board (S2) -> battery-bar diagram panel (S3) ->
+// fuel-tank panel + voltmeter dial with a LIVE 3D needle (S5) -> Li-ion
+// cutaway cell with slowing ions + voltage bar (S6) -> trapped-charge panel
+// with a pulsing orange core (S8). Driven by worldAt fields: pct, pctDark,
+// needleDeg, ionSpeed, trapK. #5's voice props are hidden via voiceProps:false.
+// ============================================================================
+const batt = new THREE.Group(); scene.add(batt); batt.visible = false;
+const paintBar = () => { // big battery outline + small green fill + mini dial + "?" (P3: the bar that is NOT a fuel gauge)
+  const c = document.createElement('canvas'); c.width = 512; c.height = 256; const g = c.getContext('2d');
+  g.fillStyle = '#e8f0f8'; g.fillRect(0, 0, 512, 256);
+  g.strokeStyle = '#2a2a34'; g.fillStyle = '#f5f5f5'; g.lineWidth = 8; g.lineJoin = 'round';
+  g.beginPath(); g.roundRect(40, 70, 300, 120, 18); g.fill(); g.stroke(); // battery body
+  g.fillStyle = '#2a2a34'; g.fillRect(340, 108, 22, 44); // terminal nub
+  g.fillStyle = '#3fae5a'; g.fillRect(52, 82, 52, 96); // small green fill — the "percentage" the phone reports
+  g.fillStyle = '#2a2a34'; g.font = 'bold 84px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText('?', 355, 130); // the guess, made visible — ROUND 2 (f367): was at canvas x=430, off-frame right; moved into the visible zone
+  g.font = 'bold 26px sans-serif'; g.textAlign = 'left'; g.fillText('BATTERY', 44, 226);
+  return c;
+};
+const paintFuel = () => { // jerrycan / fuel tank with a float gauge, crossed out in red (P5: the WRONG idea)
+  const c = document.createElement('canvas'); c.width = 256; c.height = 256; const g = c.getContext('2d');
+  g.fillStyle = '#e8f0f8'; g.fillRect(0, 0, 256, 256);
+  g.strokeStyle = '#2a2a34'; g.fillStyle = '#c8b898'; g.lineWidth = 7; g.lineJoin = 'round';
+  g.beginPath(); g.moveTo(70, 60); g.lineTo(150, 60); g.lineTo(186, 96); g.lineTo(186, 196); g.lineTo(70, 196); g.closePath(); g.fill(); g.stroke();
+  g.beginPath(); g.moveTo(96, 60); g.lineTo(110, 34); g.lineTo(140, 34); g.lineTo(140, 60); g.closePath(); g.fill(); g.stroke(); // spout
+  g.strokeStyle = '#2a2a34'; g.lineWidth = 5; // float gauge: needle near EMPTY
+  g.beginPath(); g.arc(128, 150, 34, Math.PI, 0); g.stroke();
+  g.beginPath(); g.moveTo(128, 150); g.lineTo(104, 128); g.stroke();
+  g.strokeStyle = '#c03030'; g.lineWidth = 14; g.lineCap = 'round'; // the red X: not a fuel tank
+  g.beginPath(); g.moveTo(28, 28); g.lineTo(228, 228); g.moveTo(228, 28); g.lineTo(28, 228); g.stroke();
+  return c;
+};
+const paintVoltDial = () => { // semicircular voltmeter dial: green left, amber middle, red right (P5: the REAL mechanism)
+  const c = document.createElement('canvas'); c.width = 256; c.height = 256; const g = c.getContext('2d');
+  g.fillStyle = '#e8f0f8'; g.fillRect(0, 0, 256, 256);
+  g.lineWidth = 26; g.lineCap = 'butt';
+  g.strokeStyle = '#3fae5a'; g.beginPath(); g.arc(128, 150, 82, Math.PI * 1.08, Math.PI * 1.42); g.stroke();
+  g.strokeStyle = '#e8b13a'; g.beginPath(); g.arc(128, 150, 82, Math.PI * 1.42, Math.PI * 1.58); g.stroke();
+  g.strokeStyle = '#c03030'; g.beginPath(); g.arc(128, 150, 82, Math.PI * 1.58, Math.PI * 1.92); g.stroke();
+  g.strokeStyle = '#2a2a34'; g.lineWidth = 4;
+  for (let i = 0; i <= 8; i++) { const a = Math.PI * (1.08 + i * 0.105); g.beginPath();
+    g.moveTo(128 + Math.cos(a) * 66, 150 + Math.sin(a) * 66); g.lineTo(128 + Math.cos(a) * 56, 150 + Math.sin(a) * 56); g.stroke(); }
+  g.fillStyle = '#2a2a34'; g.font = 'bold 34px sans-serif'; g.textAlign = 'center'; g.fillText('V', 128, 216);
+  return c;
+};
+const paintTrap = () => { // dark cell shell, glowing orange core, frozen ions (P8: the power was in there all along)
+  const c = document.createElement('canvas'); c.width = 512; c.height = 256; const g = c.getContext('2d');
+  g.fillStyle = '#141a24'; g.fillRect(0, 0, 512, 256);
+  g.strokeStyle = '#5a6270'; g.lineWidth = 8; g.lineJoin = 'round';
+  g.beginPath(); g.roundRect(56, 48, 400, 160, 18); g.stroke(); // dark shell
+  const core = g.createRadialGradient(256, 128, 8, 256, 128, 92);
+  core.addColorStop(0, '#ffd890'); core.addColorStop(0.45, '#e07a20'); core.addColorStop(1, 'rgba(224,122,32,0)');
+  g.fillStyle = core; g.beginPath(); g.arc(256, 128, 92, 0, 7); g.fill(); // trapped charge, glowing
+  g.fillStyle = '#ffb060'; // frozen ion dots, stalled mid-cell
+  for (const [x, y] of [[140, 92], [180, 168], [330, 88], [372, 166], [256, 200]]) { g.beginPath(); g.arc(x, y, 9, 0, 7); g.fill(); }
+  return c;
+};
+const pctCanvas = document.createElement('canvas'); pctCanvas.width = 512; pctCanvas.height = 256;
+const pctCtx = pctCanvas.getContext('2d');
+const paintPct = (v, dark) => { // the live % board (P2): huge digits + a bar that drains as the number plunges
+  const g = pctCtx;
+  g.fillStyle = dark ? '#0a0c10' : '#1a2030'; g.fillRect(0, 0, 512, 256);
+  g.fillStyle = dark ? '#3a4152' : v > 10 ? '#7dd8a0' : '#e8b13a';
+  g.font = '900 150px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(v + '%', 256, 108);
+  g.fillStyle = '#3a4152'; g.fillRect(56, 208, 400, 18); // track (max = 20%)
+  g.fillStyle = dark ? '#2a2f3a' : '#7dd8a0'; g.fillRect(56, 208, 400 * (v / 20), 18);
+};
+paintPct(20, 0);
+const Mbat = {
+  frame: toon({ color: '#3a3f4a' }),
+  barMat: new THREE.MeshBasicMaterial({ map: P.tex(paintBar()) }),
+  fuelMat: new THREE.MeshBasicMaterial({ map: P.tex(paintFuel()) }),
+  voltMat: new THREE.MeshBasicMaterial({ map: P.tex(paintVoltDial()) }),
+  trapMat: new THREE.MeshBasicMaterial({ map: P.tex(paintTrap()) }),
+  pctMat: new THREE.MeshBasicMaterial({ map: P.tex(pctCanvas) }),
+  anode: toon({ color: '#3a3f4a' }), separator: toon({ color: '#e8e8e8' }), cathode: toon({ color: '#8a5a2a' }),
+  cellBack: toon({ color: '#22262e' }), benchWood: toon({ color: '#7a5434' }),
+  needleMat: new THREE.MeshBasicMaterial({ color: '#c03030' }),
+  ionMat: new THREE.MeshBasicMaterial({ color: '#7db8ff' }),
+  electroMat: new THREE.MeshBasicMaterial({ color: '#3a7ad8', transparent: true, opacity: 0.4 }),
+  voltBarBg: toon({ color: '#22262e' }),
+  voltFillMat: new THREE.MeshBasicMaterial({ color: '#3fae5a' }),
+  trapGlowMat: new THREE.MeshBasicMaterial({ map: P.tex(P.radial('230,120,40', 0.55)), transparent: true, opacity: 0, depthWrite: false }),
+};
+Mbat.barMat.map.colorSpace = THREE.SRGBColorSpace; Mbat.pctMat.map.colorSpace = THREE.SRGBColorSpace;
+// ---- S1 bench (hero stands by it while scrolling) ----
+{
+  const g = new THREE.Group(); g.position.set(-54.5, 0, -12.8); batt.add(g);
+  add(tbox(1.8, 0.08, 0.5, 1), Mbat.benchWood, 0, 0.55, 0, g);
+  add(tbox(1.8, 0.5, 0.08, 1), Mbat.benchWood, 0, 0.5, -0.25, g);
+  for (const dx of [-0.8, 0.8]) add(box(0.1, 0.55, 0.45), Mvoice.stand, dx, 0.28, 0, g);
+}
+// ---- S2 live % board on a stand (frame + dynamic canvas) ----
+const pctFrame = new THREE.Group(); pctFrame.position.set(-41.6, 0, -12.8); batt.add(pctFrame);
+add(tbox(1.9, 1.3, 0.15, 1), Mbat.frame, 0, 1.85, 0, pctFrame);
+add(new THREE.PlaneGeometry(1.75, 1.15), Mbat.pctMat, -41.6, 1.85, -12.7, batt, { cast: false }).userData.ndSkip = true;
+for (const dx of [-0.7, 0.7]) add(box(0.1, 1.2, 0.1), Mbat.frame, -41.6 + dx, 0.6, -12.8, batt); // ROUND 2 (f240): the 2.4 m board at x=-40 was cut off at the frame's right edge — shrunk to 1.9 m and moved to x=-41.6, fully in frame
+// ---- S3 battery-bar diagram panel (same frame as #5's ear/skull panels) ----
+const barFrame = new THREE.Group(); barFrame.position.set(-29.9, 0, -15); batt.add(barFrame);
+add(tbox(2.6, 1.75, 0.18, 1), Mbat.frame, 0, 1.5, 0, barFrame);
+add(new THREE.PlaneGeometry(2.4, 1.55), Mbat.barMat, -29.9, 1.5, -14.88, batt, { cast: false }).userData.ndSkip = true; // ROUND 2 (f367): the 3.8 m panel at x=-28 showed only its left 40% — shrunk to 2.6 m at x=-29.9, ~79% visible
+// ---- S5 fuel-tank panel (red X) vs voltmeter dial (live needle), side by side ----
+const fuelFrame = new THREE.Group(); fuelFrame.position.set(-7.9, 0, -15); batt.add(fuelFrame);
+add(tbox(1.7, 1.7, 0.15, 1), Mbat.frame, 0, 1.45, 0, fuelFrame);
+add(new THREE.PlaneGeometry(1.5, 1.5), Mbat.fuelMat, -7.9, 1.45, -14.9, batt, { cast: false }).userData.ndSkip = true; // ROUND 2: fuel was at x=-5.9 (right edge cut) — moved to x=-7.9, fully visible, screen-left of the hero for the L offer
+const voltFrame = new THREE.Group(); voltFrame.position.set(-6.2, 0, -15); batt.add(voltFrame);
+add(tbox(1.7, 1.7, 0.15, 1), Mbat.frame, 0, 1.45, 0, voltFrame);
+add(new THREE.PlaneGeometry(1.5, 1.5), Mbat.voltMat, -6.2, 1.45, -14.9, batt, { cast: false }).userData.ndSkip = true; // ROUND 2: the voltmeter at x=-2.1 was ENTIRELY off-frame — moved to x=-6.2, fully visible, screen-right of the hero for the R offer
+const voltNeedleGeo = new THREE.BoxGeometry(0.03, 0.5, 0.02); voltNeedleGeo.translate(0, 0.22, 0);
+const voltNeedle = new THREE.Mesh(voltNeedleGeo, Mbat.needleMat);
+voltNeedle.position.set(-6.2, 1.32, -14.84); voltNeedle.userData.ndSkip = true; batt.add(voltNeedle); // pivot at the dial's arc centre (canvas (128,150) -> world y 1.32)
+// ---- S6 Li-ion cutaway cell: back board + cathode / separator / anode layers + electrolyte glow + 6 ion dots ----
+const cellG = new THREE.Group(); cellG.position.set(7.3, 0, -12.5); batt.add(cellG);
+add(tbox(1.5, 2.1, 0.1, 1), Mbat.cellBack, 0, 1.5, -0.2, cellG); // ROUND 2: the cell at x=8 showed only 46% — moved to x=7.3, ~92% visible, screen-right of the hero for the R point
+const electroGlow = add(new THREE.PlaneGeometry(1.1, 1.1), Mbat.electroMat, 7.3, 1.72, -12.62, batt, { cast: false });
+electroGlow.userData.ndSkip = true;
+add(tbox(1.1, 0.32, 0.08, 1), Mbat.cathode, 7.3, 2.05, -12.55, batt); // cathode (top, brown-orange)
+add(tbox(1.1, 0.14, 0.08, 1), Mbat.separator, 7.3, 1.72, -12.55, batt); // separator (white)
+add(tbox(1.1, 0.32, 0.08, 1), Mbat.anode, 7.3, 1.38, -12.55, batt); // anode (bottom, dark grey)
+const ions = [];
+for (let i = 0; i < 6; i++) {
+  const s = add(new THREE.SphereGeometry(0.05, 10, 8), Mbat.ionMat, 6.95 + (i % 3) * 0.35, 1.9, -12.5, batt, { cast: false });
+  s.userData.ndSkip = true; ions.push(s);
+}
+// ---- S6 voltage bar (vertical gauge beside the cell: drains green -> red as the needle drops) ----
+add(tbox(0.22, 1.3, 0.06, 1), Mbat.voltBarBg, 6.4, 1.55, -12.55, batt); // ROUND 2: was at x=9.15, off-frame — moved to the cell's left edge; ROUND 3: widened 0.16->0.22 so the gauge reads
+const voltFillGeo = new THREE.BoxGeometry(0.18, 1.3, 0.04); voltFillGeo.translate(0, 0.65, 0);
+const voltFill = new THREE.Mesh(voltFillGeo, Mbat.voltFillMat);
+voltFill.position.set(6.4, 0.9, -12.51); voltFill.userData.ndSkip = true; batt.add(voltFill);
+// ---- S8 trapped-charge panel + pulsing glow ----
+const trapFrame = new THREE.Group(); trapFrame.position.set(29.0, 0, -15); batt.add(trapFrame);
+add(tbox(2.6, 1.4, 0.18, 1), Mbat.frame, 0, 1.5, 0, trapFrame);
+add(new THREE.PlaneGeometry(2.4, 1.2), Mbat.trapMat, 29.0, 1.5, -14.88, batt, { cast: false }).userData.ndSkip = true; // ROUND 2: the 3.8 m panel at x=32 showed only 18% — shrunk to 2.6 m at x=29.0, fully visible
+const trapGlow = add(new THREE.PlaneGeometry(2.4, 1.2), Mbat.trapGlowMat, 29.0, 1.5, -14.84, batt, { cast: false });
+trapGlow.userData.ndSkip = true;
+let battLastPct = 20, battLastDark = 0;
+
+// ---------- helmet prop (3D) ----------
+const helmet = new THREE.Group(); scene.add(helmet); helmet.visible = false;
+{
+  const inGeo = new THREE.SphereGeometry(0.98, 48, 24, 0, Math.PI * 2, 0, Math.PI / 2);
+  const uv = inGeo.attributes.uv, pos = inGeo.attributes.position;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.5 - pos.getX(i) / 2.1, 0.5 - pos.getZ(i) / 2.1);
+  add(inGeo, M.helmIn, 0, 0, 0, helmet);
+  add(new THREE.SphereGeometry(1.0, 48, 24, 0, Math.PI * 2, 0, Math.PI / 2), M.helmOut, 0, 0, 0, helmet);
+  const band = add(new THREE.TorusGeometry(1.0, 0.07, 8, 48), toon({ color: '#a88a4a' }), 0, 0.02, 0, helmet); band.rotation.x = Math.PI / 2;
+  const crest = add(new THREE.CylinderGeometry(1.3, 1.3, 0.22, 32, 1, false, 0, Math.PI), toon({ color: '#8d4b3f' }), 0, 0.95, 0, helmet);
+  crest.rotation.z = Math.PI / 2; crest.rotation.y = Math.PI / 2; crest.scale.set(1, 1, 0.6);
+}
+
+// ============================================================================
+// MARKET layer for short #7 (this short's own world: one continuous supermarket
+// interior, entrance x=-64 to dairy wall x=+36, power aisle at z=-10):
+// floor + ceiling with troffers, north wall with entrance doors + fridge runs,
+// gondola rows with bright pack facings, hanging aisle signs, footstep trail,
+// path panel, bread section, "$" panel + gold-coin pile.
+// Driven by worldAt fields: footK, doorK, coinK. #5's voice props and #6's
+// battery layer stay hidden: worldAt sets scene 'market' + voiceProps:false.
+// Structural planes use receiveShadow=false + cast=false: the sun's shadow
+// camera covers only +/-40 m around the focus, so a 100 m floor/wall inside it
+// would fall into false shadow and render as a black band at the horizon
+// (the #4 ink-pass lesson: smoothstep(.06,.15) + ground receiveShadow=false).
+// ============================================================================
+const market = new THREE.Group(); scene.add(market); market.visible = false;
+const paintShelf = (seed, palette) => { // dense rows of bright packs, 5 shelf levels
+  const c = document.createElement('canvas'); c.width = 512; c.height = 256; const g = c.getContext('2d');
+  const r = P.rng(seed);
+  g.fillStyle = '#e8e4da'; g.fillRect(0, 0, 512, 256); // shelf backing
+  for (let row = 0; row < 5; row++) {
+    const y0 = 8 + row * 50;
+    let x = 4;
+    while (x < 508) {
+      const w = 18 + r() * 26, h = 34 + r() * 8, col = palette[Math.floor(r() * palette.length)];
+      g.fillStyle = col; g.fillRect(x, y0 + (42 - h), w, h);
+      g.fillStyle = 'rgba(255,255,255,0.85)'; g.fillRect(x + 3, y0 + (42 - h) + 4, w - 6, 7); // label flash
+      x += w + 3;
+    }
+    g.fillStyle = '#8a8578'; g.fillRect(0, y0 + 42, 512, 4); // shelf edge
+    if (row === 2) { g.fillStyle = '#ffd23a'; g.fillRect(0, y0 + 42, 512, 10); g.fillStyle = '#c03030'; // yellow DEAL ticket strip at eye level
+      g.font = 'bold 13px sans-serif'; g.textAlign = 'left'; g.fillText('DEAL  DEAL  DEAL', 12, y0 + 51); }
+  }
+  return c;
+};
+const paintSign = (text, bg, fg) => {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 160; const g = c.getContext('2d');
+  g.fillStyle = bg; g.fillRect(0, 0, 512, 160);
+  g.fillStyle = fg; g.font = '900 84px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(text, 256, 84); return c;
+};
+const paintFridge = () => { // glass-door dairy case: mullions + lit milk rows + cold blue glow
+  const c = document.createElement('canvas'); c.width = 512; c.height = 256; const g = c.getContext('2d');
+  g.fillStyle = '#1a2a3a'; g.fillRect(0, 0, 512, 256);
+  for (let d = 0; d < 4; d++) {
+    const x0 = 8 + d * 126;
+    g.fillStyle = '#bfe0f8'; g.fillRect(x0, 8, 112, 240); // lit interior
+    for (let s = 0; s < 4; s++) { // milk cartons on 4 shelves
+      for (let k = 0; k < 5; k++) {
+        g.fillStyle = k % 2 ? '#f5f5f5' : '#d8e8f8'; g.fillRect(x0 + 10 + k * 20, 44 + s * 52, 15, 34);
+        g.fillStyle = '#2a6ab8'; g.fillRect(x0 + 10 + k * 20, 44 + s * 52, 15, 8);
+      }
+      g.fillStyle = '#8a94a8'; g.fillRect(x0, 80 + s * 52, 112, 4);
+    }
+    g.fillStyle = '#3a3f4a'; g.fillRect(x0 + 106, 8, 8, 240); // mullion + handle
+    g.fillStyle = '#c8ccd4'; g.fillRect(x0 + 108, 100, 4, 48);
+  }
+  return c;
+};
+const paintBread = () => { // golden loaves on 3 shelves
+  const c = document.createElement('canvas'); c.width = 512; c.height = 256; const g = c.getContext('2d');
+  g.fillStyle = '#e8e4da'; g.fillRect(0, 0, 512, 256);
+  const r = P.rng(55);
+  for (let row = 0; row < 3; row++) {
+    const y0 = 20 + row * 80;
+    for (let k = 0; k < 7; k++) {
+      const x = 12 + k * 70, w = 56, h = 52;
+      g.fillStyle = '#d8a860'; g.beginPath(); g.ellipse(x + w / 2, y0 + h - 6, w / 2, h / 2, 0, Math.PI, 0); g.fill();
+      g.fillRect(x, y0 + h - 6, w, 10);
+      g.fillStyle = '#b8873a'; g.beginPath(); g.ellipse(x + w / 2, y0 + h - 6, w / 2 - 6, h / 2 - 8, 0, Math.PI, 0); g.fill();
+      g.fillStyle = 'rgba(255,255,255,0.5)'; g.fillRect(x + 8, y0 + h - 2, w - 16, 3);
+    }
+    g.fillStyle = '#8a8578'; g.fillRect(0, y0 + 62, 512, 4);
+  }
+  return c;
+};
+const paintDollar = () => { // big gold "$" on dark green (P8: the billions)
+  const c = document.createElement('canvas'); c.width = 256; c.height = 192; const g = c.getContext('2d');
+  g.fillStyle = '#1a4a2a'; g.fillRect(0, 0, 256, 192);
+  g.strokeStyle = '#e8b13a'; g.lineWidth = 6; g.strokeRect(8, 8, 240, 176);
+  g.fillStyle = '#ffd23a'; g.font = '900 120px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText('$', 128, 100); return c;
+};
+const paintTrail = () => { // dotted footprints marching east + amber heat blobs (P5)
+  const c = document.createElement('canvas'); c.width = 1024; c.height = 128; const g = c.getContext('2d');
+  g.clearRect(0, 0, 1024, 128);
+  for (let i = 0; i < 3; i++) { // heat blobs where shoppers linger
+    const hx = 180 + i * 330, hy = 64;
+    const grd = g.createRadialGradient(hx, hy, 4, hx, hy, 60); // ROUND 2 (f483): was r=90 — a 1.2 m amber wash
+    grd.addColorStop(0, 'rgba(255,160,40,0.5)'); grd.addColorStop(1, 'rgba(255,160,40,0)');
+    g.fillStyle = grd; g.beginPath(); g.arc(hx, hy, 60, 0, 7); g.fill();
+  }
+  for (let i = 0; i < 22; i++) { // footprint pairs marching east
+    const x = 24 + i * 45, y = 44 + (i % 2 ? 34 : 0);
+    g.fillStyle = 'rgba(42,106,184,0.75)'; // ROUND 2 (f483): was 0.9 alpha at 10x16 — read as blue puddles, not feet
+    g.beginPath(); g.ellipse(x, y, 7, 12, (i % 2 ? -1 : 1) * 0.25, 0, 7); g.fill();
+    g.beginPath(); g.ellipse(x + 3, y - 15, 5, 7, 0, 0, 7); g.fill();
+  }
+  return c;
+};
+const paintPath = () => { // "YOUR PATH" diagram panel (P5)
+  const c = document.createElement('canvas'); c.width = 256; c.height = 192; const g = c.getContext('2d');
+  g.fillStyle = '#f5f2ea'; g.fillRect(0, 0, 256, 192);
+  g.fillStyle = '#2a2a34'; g.font = '900 30px Arial'; g.textAlign = 'center'; g.fillText('YOUR PATH', 128, 36);
+  g.strokeStyle = '#2a6ab8'; g.lineWidth = 4; g.setLineDash([8, 8]);
+  g.beginPath(); g.moveTo(20, 150); g.bezierCurveTo(80, 90, 170, 160, 236, 80); g.stroke(); g.setLineDash([]);
+  g.fillStyle = '#c03030'; g.beginPath(); g.arc(20, 150, 9, 0, 7); g.fill(); // entrance dot
+  g.fillStyle = '#2a6ab8'; g.beginPath(); g.arc(236, 80, 9, 0, 7); g.fill(); // dairy dot
+  g.fillStyle = '#2a2a34'; g.font = 'bold 20px Arial'; g.fillText('IN', 20, 178); g.fillText('MILK', 222, 52);
+  return c;
+};
+const Mmarket = {
+  floor: texM(P.stone(9), 26, 8, '#d8d2c2'),
+  ceil: new THREE.MeshBasicMaterial({ color: '#f0ece2' }),
+  troffer: new THREE.MeshBasicMaterial({ color: '#fff8e0' }),
+  wall: texM(P.plaster(8), 26, 2, '#e8e2d2'),
+  wallGreen: texM(P.plaster(18, 30), 26, 2, '#dce8d8'),
+  gondola: toon({ color: '#5a5a60' }),
+  shelfSnack: new THREE.MeshBasicMaterial({ map: P.tex(paintShelf(11, ['#e83030', '#ffd23a', '#ff7a20', '#2a6ab8', '#3fae5a', '#e86e78'])) }),
+  shelfGen: new THREE.MeshBasicMaterial({ map: P.tex(paintShelf(23, ['#3f6fb5', '#3fae5a', '#e8b13a', '#8c6a4a', '#c8ccd4', '#7a5a8a'])) }),
+  shelfBread: new THREE.MeshBasicMaterial({ map: P.tex(paintBread()) }),
+  fridgeMat: new THREE.MeshBasicMaterial({ map: P.tex(paintFridge()) }),
+  signProduce: new THREE.MeshBasicMaterial({ map: P.tex(paintSign('PRODUCE', '#3f7a4a', '#ffffff')) }),
+  signEntrance: new THREE.MeshBasicMaterial({ map: P.tex(paintSign('ENTRANCE', '#2a2a34', '#ffffff')) }),
+  signBakery: new THREE.MeshBasicMaterial({ map: P.tex(paintSign('BAKERY', '#c89a5a', '#ffffff')) }),
+  signDairy: new THREE.MeshBasicMaterial({ map: P.tex(paintSign('DAIRY', '#2a6ab8', '#ffffff')) }),
+  signSnacks: new THREE.MeshBasicMaterial({ map: P.tex(paintSign('SNACKS', '#c03030', '#ffffff')) }),
+  signBread: new THREE.MeshBasicMaterial({ map: P.tex(paintSign('BREAD', '#c89a5a', '#ffffff')) }),
+  dollarMat: new THREE.MeshBasicMaterial({ map: P.tex(paintDollar()) }),
+  pathMat: new THREE.MeshBasicMaterial({ map: P.tex(paintPath()) }),
+  trailMat: new THREE.MeshBasicMaterial({ map: P.tex(paintTrail()), transparent: true, opacity: 0, depthWrite: false }),
+  coinMat: new THREE.MeshBasicMaterial({ color: '#e8b13a' }),
+  coinGlowMat: new THREE.MeshBasicMaterial({ map: P.tex(P.radial('255,210,58', 0.55)), transparent: true, opacity: 0, depthWrite: false }),
+  glassDoor: new THREE.MeshBasicMaterial({ color: '#bfe0f8', transparent: true, opacity: 0.55 }),
+  doorFrame: toon({ color: '#3a3f4a' }),
+  cartWire: toon({ color: '#8d949c' }),
+  cartBasket: toon({ color: '#4a6a8a' }),
+  produce: toon({ color: '#3f7a4a' }),
+  produceO: toon({ color: '#e07a20' }),
+  basketRed: toon({ color: '#c03030' }),
+};
+for (const k of ['shelfSnack', 'shelfGen', 'shelfBread', 'fridgeMat', 'signProduce', 'signBakery', 'signDairy', 'signSnacks', 'signBread', 'signEntrance', 'dollarMat', 'pathMat', 'trailMat']) Mmarket[k].map.colorSpace = THREE.SRGBColorSpace;
+// ---- structure: floor, ceiling + troffers, walls (receiveShadow OFF — see header) ----
+{
+  const fl = add(new THREE.PlaneGeometry(104, 28), Mmarket.floor, -14, 0, -4, market, { cast: false });
+  fl.rotation.x = -Math.PI / 2; fl.receiveShadow = false; // spans x -66..+38, z -18..+10
+  const ce = add(new THREE.PlaneGeometry(104, 28), Mmarket.ceil, -14, 4.6, -4, market, { cast: false });
+  ce.rotation.x = Math.PI / 2; ce.receiveShadow = false;
+  for (let x = -60; x <= 34; x += 6) { // fluorescent troffers over the aisle
+    const tr = add(box(1.4, 0.06, 0.5), Mmarket.troffer, x, 4.55, -10, market, { cast: false }); tr.receiveShadow = false;
+    const tr2 = add(box(1.4, 0.06, 0.5), Mmarket.troffer, x, 4.55, -14, market, { cast: false }); tr2.receiveShadow = false;
+  }
+  const nw = add(tbox(104, 4.6, 0.3, 4), Mmarket.wall, -14, 2.3, -16, market, { cast: false }); nw.receiveShadow = false; // north wall
+  const sw = add(tbox(104, 4.6, 0.3, 4), Mmarket.wallGreen, -14, 2.3, 10, market, { cast: false }); sw.receiveShadow = false; // south wall (behind camera)
+  const ww = add(tbox(0.3, 4.6, 28, 4), Mmarket.wall, -66, 2.3, -4, market, { cast: false }); ww.receiveShadow = false; // west wall
+  const ew = add(tbox(0.3, 4.6, 28, 4), Mmarket.wall, 38, 2.3, -4, market, { cast: false }); ew.receiveShadow = false; // east wall (dairy end)
+}
+// ---- entrance: glass auto-doors on the north wall (west end) + ENTRANCE sign ----
+const entL = add(box(1.0, 2.6, 0.08), Mmarket.glassDoor, -56.5, 1.3, -15.8, market, { cast: false });
+const entR = add(box(1.0, 2.6, 0.08), Mmarket.glassDoor, -55.5, 1.3, -15.8, market, { cast: false });
+entL.userData.ndSkip = true; entR.userData.ndSkip = true;
+add(tbox(4.4, 0.3, 0.2, 1), Mmarket.doorFrame, -56, 2.75, -15.8, market, { cast: false });
+{
+  const s = add(new THREE.PlaneGeometry(2.2, 0.7), Mmarket.signEntrance, -56, 3.4, -15.7, market, { cast: false });
+  s.userData.ndSkip = true;
+}
+// ---- gondola runs (north row, front face z=-12.72 toward the aisle) ----
+const gondolaRun = (x0, x1, mat) => {
+  const w = x1 - x0, cx = (x0 + x1) / 2;
+  add(tbox(w, 1.5, 0.9, 2), Mmarket.gondola, cx, 0.75, -13.2, market);
+  const face = add(new THREE.PlaneGeometry(w, 1.4), mat, cx, 0.78, -12.72, market, { cast: false });
+  face.userData.ndSkip = true;
+  add(tbox(w, 0.08, 1.0, 2), Mmarket.gondola, cx, 1.54, -13.2, market); // top cap
+};
+gondolaRun(-60, -46, Mmarket.shelfGen);   // produce/bakery run
+gondolaRun(-44, -34, Mmarket.shelfGen);   // general run
+gondolaRun(-22, -10, Mmarket.shelfGen);   // general run
+gondolaRun(-8, 4, Mmarket.shelfSnack);    // snack run (P5 trail station)
+gondolaRun(6, 18, Mmarket.shelfSnack);    // snack gauntlet (P6)
+gondolaRun(18, 22, Mmarket.shelfBread);   // bread section
+// ---- fridge runs: P3 glass-door cases (x -33..-23) + dairy wall cases (x +22..+34) ----
+const fridgeRun = (x0, x1) => {
+  const w = x1 - x0, cx = (x0 + x1) / 2;
+  add(tbox(w, 2.2, 0.8, 2), Mmarket.doorFrame, cx, 1.1, -14.6, market);
+  const face = add(new THREE.PlaneGeometry(w, 2.0), Mmarket.fridgeMat, cx, 1.15, -14.18, market, { cast: false });
+  face.userData.ndSkip = true;
+};
+fridgeRun(-33, -23);
+fridgeRun(22, 34);
+// swinging fridge door at the dairy wall (x=+24, the door the hero opens for the grab)
+const fridgeDoorGeo = new THREE.BoxGeometry(0.65, 2.0, 0.05); fridgeDoorGeo.translate(0.325, 0, 0); // pivot at the left edge
+const fridgeDoor = add(fridgeDoorGeo, Mmarket.glassDoor, 23.7, 1.15, -14.12, market, { cast: false });
+fridgeDoor.userData.ndSkip = true;
+{ // ROUND 2 (f687): the bare glass door swung open but read as nothing edge-on — rails + handle make the swing visible
+  add(box(0.65, 0.08, 0.06), Mmarket.doorFrame, 0.325, 0.96, 0, fridgeDoor, { cast: false });
+  add(box(0.65, 0.08, 0.06), Mmarket.doorFrame, 0.325, -0.96, 0, fridgeDoor, { cast: false });
+  add(box(0.04, 0.5, 0.05), Mmarket.doorFrame, 0.58, 0, 0.05, fridgeDoor, { cast: false });
+}
+add(box(0.05, 2.0, 0.06), Mmarket.doorFrame, 23.7, 1.15, -14.12, market, { cast: false });
+// ---- hanging aisle signs (centred on each station's visible window at z=-11.5) ----
+const hangSign = (mat, x, y = 3.2) => {
+  const s = add(new THREE.PlaneGeometry(1.8, 0.56), mat, x, y, -11.5, market, { cast: false });
+  s.userData.ndSkip = true;
+  const wl = 4.6 - (y + 0.28), wy = (4.6 + y + 0.28) / 2; // wires from the ceiling to the sign top
+  add(box(0.04, wl, 0.04), Mmarket.doorFrame, x - 0.7, wy, -11.5, market, { cast: false });
+  add(box(0.04, wl, 0.04), Mmarket.doorFrame, x + 0.7, wy, -11.5, market, { cast: false });
+};
+hangSign(Mmarket.signProduce, -53, 2.7); // ROUND 1 (f0): at y=3.2 it stacked directly over the ENTRANCE sign and read as one sign — dropped to 2.7, over the produce stand
+hangSign(Mmarket.signBakery, -41);
+hangSign(Mmarket.signDairy, -29);
+hangSign(Mmarket.signSnacks, 9);
+hangSign(Mmarket.signBread, 21);
+hangSign(Mmarket.signDairy, 27);
+// ---- produce stand + basket stack at the entrance (S1 dressing) ----
+{
+  const g = new THREE.Group(); g.position.set(-55, 0, -12.5); market.add(g); // ROUND 1 (f0): was at x=-54, directly behind the hero's head — the produce spheres read as growing from his head
+  add(tbox(2.2, 0.9, 1.0, 1), Mmarket.gondola, 0, 0.45, 0, g);
+  const r = P.rng(41);
+  for (let i = 0; i < 14; i++) add(new THREE.SphereGeometry(0.11 + r() * 0.04, 8, 6), i % 3 ? Mmarket.produce : Mmarket.produceO, -0.9 + (i % 7) * 0.3, 0.95, (Math.floor(i / 7) - 0.5) * 0.5, g);
+  for (let i = 0; i < 3; i++) add(tbox(0.5, 0.28, 0.36, 1), Mmarket.basketRed, -53.5, 0.14 + i * 0.3, -12.8, market); // ROUND 1 (f0): was at x=-55.5, half off-frame left
+}
+// ---- parked shopping carts near the entrance ----
+const mkCart = (x, z, ry) => {
+  const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ry; market.add(g);
+  add(tbox(0.85, 0.5, 0.55, 1), Mmarket.cartBasket, 0, 0.75, 0, g);
+  add(box(0.05, 0.05, 0.6), Mmarket.cartWire, -0.45, 1.0, 0, g); // handle
+  for (const [dx, dz] of [[-0.35, 0.24], [-0.35, -0.24], [0.35, 0.24], [0.35, -0.24]])
+    add(new THREE.CylinderGeometry(0.07, 0.07, 0.06, 8), Mmarket.cartWire, dx, 0.45, dz, g);
+};
+mkCart(-58, -8.5, 0.3); mkCart(-59.2, -8.5, -0.2);
+// ---- footstep trail decal (P5) + path-diagram panel ----
+const trail = add(new THREE.PlaneGeometry(14, 1.4), Mmarket.trailMat, -3, 0.02, -10, market, { cast: false });
+trail.rotation.x = -Math.PI / 2; trail.userData.ndSkip = true; trail.receiveShadow = false;
+{
+  const pf = add(tbox(1.3, 1.0, 0.1, 1), Mmarket.doorFrame, -5.2, 1.6, -13.1, market);
+  const pp = add(new THREE.PlaneGeometry(1.2, 0.9), Mmarket.pathMat, -5.2, 1.6, -13.03, market, { cast: false });
+  pp.userData.ndSkip = true;
+}
+// ---- "$" panel + gold-coin pile (P8, left of the hero in the visible window) ----
+{
+  const df = add(tbox(1.8, 1.3, 0.12, 1), Mmarket.doorFrame, 24, 2.9, -14.9, market); // ROUND 2 (f816): was (25.5, 2.0) — behind the 2.2 m dairy cases, only the gold border showed
+  const dp = add(new THREE.PlaneGeometry(1.6, 1.2), Mmarket.dollarMat, 24, 2.9, -14.82, market, { cast: false });
+  dp.userData.ndSkip = true;
+}
+const coinPile = new THREE.Group(); coinPile.position.set(25.5, 0, -12.3); market.add(coinPile);
+{
+  const r = P.rng(77);
+  for (let i = 0; i < 14; i++) {
+    const cg = new THREE.CylinderGeometry(0.16, 0.16, 0.05, 16);
+    const coin = add(cg, Mmarket.coinMat, (r() - 0.5) * 0.9, 0.03 + Math.floor(i / 5) * 0.055, (r() - 0.5) * 0.5, coinPile);
+    coin.rotation.y = r() * 3;
+  }
+}
+const coinGlow = add(new THREE.PlaneGeometry(2.2, 1.4), Mmarket.coinGlowMat, 25.5, 0.9, -12.3, market, { cast: false });
+coinGlow.userData.ndSkip = true;
+
+// ---------- ocean layer (short #8 "Why Sharks Never Stop Swimming") ----------
+// One continuous underwater world: sandy seafloor at y=-13, reef pinnacle at
+// the P1 station (x=-52), a 3D great white (~5.8 m) that swims the whole
+// short, a reef-fish school, fleeing fish, ram-flow streaks/jets/chevrons,
+// regulator bubbles, marine snow, god rays. Inserted before the cards section;
+// animated in worldState (ocean block). Reconstructed 2026-12-10 after a VM
+// restart wiped the /tmp staging dir — see PREP_STATUS.md.
+const Mocean = {
+  sand: texM(P.dirt(7), 300, 300, '#8fa8a0'), // speckled sand (Round 2: bluer sand, disc not plane)
+  rock: toon({ color: '#5a6a68' }),
+  rockDark: toon({ color: '#3a4a48' }),
+  kelp: toon({ color: '#2a6a3a' }),
+  kelpLight: toon({ color: '#3a8a4a' }),
+  coral: toon({ color: '#e87a7a' }),
+  coralY: toon({ color: '#e8b13a' }),
+  sharkGrey: toon({ color: '#6a7a8a' }),
+  sharkDark: toon({ color: '#3a4a58' }),
+  sharkBelly: toon({ color: '#e8ecee' }),
+  slit: toon({ color: '#2a3a48', side: THREE.DoubleSide }),
+  eye: toon({ color: '#11151f' }),
+  tooth: toon({ color: '#f5f5f0' }),
+  fishOrange: toon({ color: '#e88a3a' }),
+  fishBlue: toon({ color: '#3a6a8a' }),
+  farFish: toon({ color: '#2a4a6a' }),
+  ray: new THREE.MeshBasicMaterial({ color: '#bfe8ff', transparent: true, opacity: 0.08, depthWrite: false, fog: false, side: THREE.DoubleSide }),
+  flow: new THREE.MeshBasicMaterial({ color: '#bfe8ff', transparent: true, opacity: 0.85, fog: true }),
+  flowChev: new THREE.MeshBasicMaterial({ color: '#e8f8ff', transparent: true, opacity: 0.9, fog: true }),
+  bubble: new THREE.MeshBasicMaterial({ color: '#dff4ff', transparent: true, opacity: 0.5, fog: true }),
+  snow: new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.5, fog: true }),
+};
+const ocean = new THREE.Group(); scene.add(ocean); ocean.visible = false;
+const kelpBlades = []; // hoisted above the pinnacle block (the pinnacle kelp pushes into it)
+
+// seafloor: a huge disc, not a plane — the disc edge meets the sky sphere with
+// a <6% depth step, so the ink pass no longer draws a horizon line (Round 2).
+const seafloor = add(new THREE.CircleGeometry(1150, 48), Mocean.sand, 0, -13, 0, ocean, { cast: false });
+seafloor.rotation.x = -Math.PI / 2; seafloor.receiveShadow = false;
+
+// seafloor rocks + station kelp (rooted 15 m below the action — they never
+// enter the frame; the P1 reef reads from the pinnacle instead)
+{ const r = P.rng(41);
+  for (let i = 0; i < 14; i++) {
+    const rk = add(new THREE.DodecahedronGeometry(0.8 + r() * 1.6, 0), Mocean.rock, -70 + r() * 110, -13 + 0.3, -11 - r() * 4, ocean, { cast: false });
+    rk.scale.set(1, 0.6 + r() * 0.3, 0.9); rk.rotation.y = r() * 3;
+  }
+  for (let i = 0; i < 10; i++) {
+    const h = 3.2 + r() * 1.2;
+    const k = add(new THREE.ConeGeometry(0.16, h, 5), i % 2 ? Mocean.kelp : Mocean.kelpLight, -68 + r() * 105, -13 + h / 2, -12.5 - r() * 2, ocean, { cast: false });
+    k.userData.baseRz = (r() - 0.5) * 0.2; k.userData.ph = r() * 6; kelpBlades.push(k);
+  }
+}
+// reef pinnacle at S1 (Round 3: pushed back to x=-57.5, z=-14.5 and lowered,
+// kelp stubbier — the 3 m cones read as green stakes)
+{ const r = P.rng(31);
+  const pin = [[-57.5, -4.5, -14.5, 2.6], [-56.0, -2.5, -14.0, 2.2], [-58.0, -2.0, -15.0, 1.9], [-55.5, -3.5, -15.5, 2.0], [-57.0, -1.0, -14.6, 1.4]];
+  for (const [x, y, z, rad] of pin) {
+    const rk = add(new THREE.DodecahedronGeometry(rad, 0), Mocean.rockDark, x, y, z, ocean, { cast: false });
+    rk.scale.set(1, 0.8, 0.9); rk.rotation.y = r() * 3;
+  }
+  for (let i = 0; i < 2; i++) {
+    const k = add(new THREE.ConeGeometry(0.3, 1.8, 5), i % 2 ? Mocean.kelp : Mocean.kelpLight, -57 + i * 1.2, 0.2, -14.3 + i * 0.5, ocean, { cast: false });
+    k.userData.baseRz = (r() - 0.5) * 0.3; k.userData.ph = 20 + i * 1.3; kelpBlades.push(k);
+  }
+  for (let i = 0; i < 2; i++) add(new THREE.ConeGeometry(0.26, 1.0, 6), i ? Mocean.coralY : Mocean.coral, -56.5 + i * 1.0, -0.2, -14.2 - i * 0.7, ocean, { cast: false });
+}
+// god rays: tall slanted pale bands from the surface (Round 4: opacity 0.08 —
+// the hard plane edge still shows faintly; disclosed in the audit)
+const godRays = [];
+{ const r = P.rng(17);
+  for (let i = 0; i < 5; i++) {
+    const ray = add(new THREE.PlaneGeometry(1.2 + r() * 1.5, 30), Mocean.ray.clone(), -60 + i * 18 + r() * 4, 2, -14, ocean, { cast: false });
+    ray.rotation.z = 0.35; ray.userData.ndSkip = true; ray.userData.ph = r() * 6; godRays.push(ray);
+  }
+}
+// marine snow: tiny drifting points (Round 1: size 0.07 -> 0.03, box z -28..-12)
+const snowPts = [];
+{ const r = P.rng(23);
+  const snowGeo = new THREE.SphereGeometry(0.03, 4, 3);
+  for (let i = 0; i < 120; i++) {
+    const s = add(snowGeo, Mocean.snow, -70 + r() * 120, -12 + r() * 16, -28 + r() * 16, ocean, { cast: false });
+    s.userData.ndSkip = true; s.userData.ph = r() * 6; s.userData.baseY = s.position.y; snowPts.push(s);
+  }
+}
+// ---------- the great white (~5.8 m: torpedo body, grey top / white belly,
+// 5 gill slits per side, crescent tail, dorsal + pectoral fins, open mouth) ----------
+const shark = new THREE.Group(); ocean.add(shark);
+const sharkBody = new THREE.Group(); shark.add(sharkBody);
+const sharkTail = new THREE.Group(); shark.add(sharkTail);
+{ // body: lathe (tail -> head base, x -2.65..+1.5) + head cone (x 1.5..2.65)
+  const prof = [[0.02, 0], [0.1, 0.3], [0.25, 1.0], [0.45, 1.8], [0.55, 2.6], [0.52, 3.2], [0.45, 3.8], [0.32, 4.15]]
+    .map(([r, y]) => new THREE.Vector2(r, y));
+  const body = add(new THREE.LatheGeometry(prof, 16), Mocean.sharkGrey, -2.65, 0, 0, sharkBody);
+  body.rotation.z = -Math.PI / 2;
+  const head = add(new THREE.ConeGeometry(0.32, 1.15, 12), Mocean.sharkGrey, 2.075, 0, 0, sharkBody);
+  head.rotation.z = -Math.PI / 2; // apex points +X (forward)
+  // white belly: a flattened ellipsoid under the body (smooth grey-white border)
+  const belly = add(new THREE.SphereGeometry(1, 16, 12), Mocean.sharkBelly, -0.5, -0.3, 0, sharkBody, { cast: false });
+  belly.scale.set(2.2, 0.3, 0.4);
+  // dorsal fin (swept back) + second dorsal + anal fin
+  const dorsal = add(new THREE.ConeGeometry(0.45, 1.1, 4), Mocean.sharkDark, -0.3, 0.85, 0, sharkBody);
+  dorsal.scale.set(1, 1, 0.22); dorsal.rotation.z = 0.35;
+  const dorsal2 = add(new THREE.ConeGeometry(0.18, 0.45, 4), Mocean.sharkDark, -1.9, 0.6, 0, sharkBody);
+  dorsal2.scale.set(1, 1, 0.25); dorsal2.rotation.z = 0.3;
+  const anal = add(new THREE.ConeGeometry(0.15, 0.4, 4), Mocean.sharkDark, -1.9, -0.6, 0, sharkBody);
+  anal.scale.set(1, 1, 0.25); anal.rotation.z = Math.PI - 0.4;
+  // pectoral fins: flattened cones pointing down-back-out (the flat planes
+  // read as dark planks jutting at the camera — rebuilt 2026-12-10)
+  const pecL = add(new THREE.ConeGeometry(0.2, 0.85, 4), Mocean.sharkDark, 0.9, -0.35, 0.45, sharkBody);
+  pecL.scale.set(1, 1, 0.25); pecL.rotation.set(-0.8, 0, 2.2);
+  const pecR = add(new THREE.ConeGeometry(0.2, 0.85, 4), Mocean.sharkDark, 0.9, -0.35, -0.45, sharkBody);
+  pecR.scale.set(1, 1, 0.25); pecR.rotation.set(0.8, 0, 2.2);
+  // 5 gill slits per side (vertical dark bars on the flank, slanted back)
+  for (const s of [-1, 1]) for (let i = 0; i < 5; i++) {
+    const slit = add(new THREE.PlaneGeometry(0.05, 0.32), Mocean.slit, 1.55 - i * 0.09, 0.05, s * 0.30, sharkBody, { cast: false });
+    slit.rotation.y = s * 0.25; slit.rotation.z = -0.15;
+  }
+  // eyes (black beads) + open mouth (dark line + white tooth strip)
+  for (const s of [-1, 1]) add(new THREE.SphereGeometry(0.05, 8, 6), Mocean.eye, 2.05, 0.12, s * 0.27, sharkBody, { cast: false });
+  const mouth = add(box(0.7, 0.04, 0.3), Mocean.slit, 2.35, -0.16, 0, sharkBody, { cast: false });
+  mouth.rotation.z = -0.15;
+  const teeth = add(box(0.6, 0.02, 0.32), Mocean.tooth, 2.35, -0.12, 0, sharkBody, { cast: false });
+  teeth.rotation.z = -0.15;
+  // crescent tail (upper lobe tall, lower lobe short) + lateral keels on the stock
+  const up = add(new THREE.ConeGeometry(0.2, 1.1, 4), Mocean.sharkGrey, -2.7, 0.5, 0, sharkTail);
+  up.scale.set(1, 1, 0.25); up.rotation.z = 0.6;
+  const lo = add(new THREE.ConeGeometry(0.16, 0.55, 4), Mocean.sharkGrey, -2.7, -0.28, 0, sharkTail);
+  lo.scale.set(1, 1, 0.25); lo.rotation.z = Math.PI - 0.7;
+  for (const s of [-1, 1]) add(box(0.5, 0.02, 0.18), Mocean.sharkGrey, -2.25, 0, s * 0.22, sharkTail, { cast: false });
+}
+// ---------- ram-flow streaks (parented to the shark; stream mouth -> gills -> slits) ----------
+const flowStreaks = [];
+for (let i = 0; i < 18; i++) {
+  const st = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.09), Mocean.flow.clone());
+  st.userData.ndSkip = true; st.userData.phase = i / 18; shark.add(st); flowStreaks.push(st);
+}
+const slitJets = [];
+for (const s of [-1, 1]) for (let i = 0; i < 5; i++) {
+  const j = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.04), Mocean.flow.clone());
+  j.userData.ndSkip = true; j.userData.phase = i / 5; j.userData.side = s; shark.add(j); slitJets.push(j);
+}
+const flowChevrons = [];
+for (let i = 0; i < 3; i++) {
+  const ch = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.3, 4), Mocean.flowChev.clone());
+  ch.rotation.z = Math.PI / 2; // cone points -X: water flows backward along the shark
+  ch.userData.ndSkip = true; ch.userData.phase = i / 3; shark.add(ch); flowChevrons.push(ch);
+}
+// ---------- reef-fish school (P1) + fleeing fish (P3) + distant silhouettes ----------
+const buildFish = (mat) => {
+  const g = new THREE.Group();
+  const body = add(new THREE.SphereGeometry(1, 12, 8), mat, 0, 0, 0, g, { cast: false });
+  body.scale.set(0.14, 0.06, 0.05);
+  const tail = add(new THREE.ConeGeometry(0.05, 0.09, 4), mat, -0.16, 0, 0, g, { cast: false });
+  tail.rotation.z = Math.PI / 2; tail.scale.set(1, 1, 0.4);
+  const operc = add(new THREE.PlaneGeometry(0.04, 0.03), Mocean.sharkDark, 0.05, 0, 0.05, g, { cast: false });
+  operc.userData.operculum = true;
+  const eye = add(new THREE.SphereGeometry(0.012, 6, 4), Mocean.eye, 0.1, 0.015, 0.04, g, { cast: false });
+  g.userData.operculum = operc; g.userData.tail = tail;
+  return g;
+};
+const school = new THREE.Group(); ocean.add(school);
+const schoolFish = [];
+{ const r = P.rng(53);
+  for (let i = 0; i < 8; i++) {
+    const fsh = buildFish(i % 2 ? Mocean.fishOrange : Mocean.fishBlue);
+    fsh.position.set(-52.5 + (r() - 0.5) * 2.4, 1.2 + r() * 1.6, -10 + (r() - 0.5) * 1.6);
+    fsh.userData.baseY = fsh.position.y; fsh.userData.ph = r() * 6;
+    fsh.rotation.y = (r() - 0.5) * 0.8;
+    school.add(fsh); schoolFish.push(fsh);
+  }
+}
+const fleeFish = [];
+{ const r = P.rng(59);
+  for (let i = 0; i < 3; i++) {
+    const fsh = buildFish(Mocean.fishBlue);
+    fsh.position.set(-30 + i * 1.6, 1.6 + r() * 1.0, -10 + (r() - 0.5) * 1.2);
+    fsh.userData.baseX = fsh.position.x; fsh.userData.baseY = fsh.position.y; fsh.userData.ph = r() * 6;
+    ocean.add(fsh); fleeFish.push(fsh);
+  }
+}
+const farFish = [];
+{ const r = P.rng(61);
+  for (let i = 0; i < 5; i++) {
+    const fsh = buildFish(Mocean.farFish);
+    fsh.scale.setScalar(2.2);
+    fsh.position.set(-60 + i * 18 + r() * 4, 1 + r() * 3, -20 - r() * 8);
+    fsh.userData.baseX = fsh.position.x; fsh.userData.ph = r() * 6;
+    ocean.add(fsh); farFish.push(fsh);
+  }
+}
+// ---------- regulator bubbles (rise 3 m from the diver's mouth, looping) ----------
+const bubbles = [];
+{ const r = P.rng(29);
+  for (let i = 0; i < 24; i++) {
+    const b = add(new THREE.SphereGeometry(0.012 + r() * 0.018, 6, 4), Mocean.bubble, 0, 0, 0, ocean, { cast: false });
+    b.userData.ndSkip = true; b.userData.ph = i / 24; bubbles.push(b);
+  }
+}
+
+// ---------- cards ----------
+const CW = 1200, CH = 2000, CM = 2.25; // canvas px, card height in metres (design 600x1000 -> 2.25 m)
+const cardGeo = new THREE.PlaneGeometry(CM * 0.6, CM); cardGeo.translate(0, CM / 2 - CM * 0.025, 0);
+const blobTex = P.tex(P.radial('20,14,30', 0.6));
+class Card {
+  constructor(scale = 1) {
+    [this.c, this.g] = (() => { const c = document.createElement('canvas'); c.width = CW; c.height = CH; return [c, c.getContext('2d')]; })();
+    this.t = new THREE.CanvasTexture(this.c); this.t.colorSpace = THREE.SRGBColorSpace; this.t.anisotropy = 4;
+    this.mat = new THREE.MeshBasicMaterial({ map: this.t, transparent: true, alphaTest: 0.02, side: THREE.DoubleSide, fog: true });
+    this.mesh = new THREE.Mesh(cardGeo, this.mat); this.mesh.userData.nd = cardNd(this.t); this.mesh.castShadow = true;
+    this.mesh.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: this.t, alphaTest: 0.5 });
+    this.blob = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false, fog: true }));
+    this.blob.rotation.x = -Math.PI / 2; this.blob.userData.ndSkip = true; this.blob.renderOrder = 1;
+    scene.add(this.mesh); scene.add(this.blob); this.key = ''; this.mesh.visible = this.blob.visible = false;
+  }
+  draw(key, fn) {
+    if (key === this.key) return; this.key = key;
+    const g = this.g; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, CW, CH); g.setTransform(CW / 600, 0, 0, CH / 1000, 0, 0);
+    const p = new T.Pen(g); fn(p); this.t.needsUpdate = true;
+  }
+}
+const cards = []; const getCard = (i) => cards[i] || (cards[i] = new Card());
+
+// ---------- render targets & post ----------
+const rtColor = new THREE.WebGLRenderTarget(W, H, { samples: 4, type: THREE.HalfFloatType });
+const rtNd = new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+const rtInk = new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType });
+const fsCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), fsGeo = new THREE.PlaneGeometry(2, 2);
+const fs = (mat) => { const s = new THREE.Scene(); s.add(new THREE.Mesh(fsGeo, mat)); return s; };
+const inkU = { col: { value: rtColor.texture }, nd: { value: rtNd.texture }, res: { value: new THREE.Vector2(W, H) }, px: { value: 1.6 }, fogCol: { value: new THREE.Color() },
+  sat: { value: 1.08 }, lift: { value: new THREE.Color(0, 0, 0) }, gain: { value: new THREE.Color(1, 1, 1) }, vig: { value: 0.22 }, flash: { value: 0 } };
+const inkScene = fs(new THREE.ShaderMaterial({ uniforms: inkU, vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position.xy,0.,1.); }`,
+  fragmentShader: `uniform sampler2D col, nd; uniform vec2 res; uniform float px, sat, vig, flash; uniform vec3 fogCol, lift, gain; varying vec2 vUv;
+  float edgeAt(vec2 uv, float r){
+    vec4 c = texture2D(nd, uv); if (dot(c.rgb,c.rgb) < .01) return 0.; float d = c.a; vec3 n = c.rgb*2.-1.;
+    float e = 0.; float rr = r * clamp(7./d, .62, 1.25);
+    for (int i=0;i<16;i++){ float a = float(i)*.785398 + (i>7 ? .39 : 0.); float k = i>7 ? .5 : 1.;
+      vec2 o = vec2(cos(a), sin(a))*rr*k/res; vec4 s = texture2D(nd, uv+o);
+      float ds = s.a; bool card = dot(s.rgb,s.rgb) < .01;
+      if (card && ds > 0.) continue;            // character cards: never outlined by the world ink
+      if (card) ds = 1e4;                        // sky
+      vec3 ns = s.rgb*2.-1.;
+      e = max(e, smoothstep(.06, .15, (ds - d)/d));                           // depth jump, near side only — thresholds raised from (.006,.02): a flat ground plane receding to the horizon has a smooth depth gradient of 4-12% per sample near the horizon, which the old thresholds read as an occluding edge and painted as a 60px black band; real object edges jump 100%+ and still fire
+      if (!card && abs(ds-d)/d < .06) e = max(e, smoothstep(.88, .72, dot(n, ns)) * .9); // crease
+    }
+    return e * (1. - smoothstep(140., 520., d)*.8);
+  }
+  void main(){
+    vec3 c = texture2D(col, vUv).rgb;
+    float e = edgeAt(vUv, px);
+    c = mix(c, vec3(.012,.01,.014), e);
+    if (flash < -0.5) c = vec3(e);
+    float l = dot(c, vec3(.299,.587,.114)); c = mix(vec3(l), c, sat);
+    c = c*gain + lift;
+    vec2 q = vUv-.5; c *= 1. - vig*dot(q*vec2(1.,.75), q*vec2(1.,.75))*2.2;
+    c = mix(c, vec3(1.), flash);
+    gl_FragColor = vec4(c,1.); }` }));
+const dofU = { src: { value: rtInk.texture }, nd: { value: rtNd.texture }, res: { value: new THREE.Vector2(W, H) }, focus: { value: 5 }, cinf: { value: 0 }, near: { value: 1 } };
+const dofScene = fs(new THREE.ShaderMaterial({ uniforms: dofU, vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position.xy,0.,1.); }`,
+  fragmentShader: `uniform sampler2D src, nd; uniform vec2 res; uniform float focus, cinf, near; varying vec2 vUv;
+  float coc(vec2 uv){ float d = texture2D(nd, uv).a; if (d <= 0.) d = 2000.; float k = 1. - focus/d; return k > 0. ? cinf*k : min(-k*cinf*near, cinf*1.4); }
+  void main(){
+    float c0 = coc(vUv);
+    if (cinf < .5 || c0 < .6) { gl_FragColor = linearToOutputTexel(vec4(texture2D(src, vUv).rgb, 1.)); return; }
+    vec3 acc = vec3(0.); float wsum = 0.;
+    for (int i=0;i<48;i++){ float fi = float(i); float r = sqrt((fi+.5)/48.); float a = fi*2.39996;
+      vec2 o = vec2(cos(a), sin(a))*r*c0/res; float cs = coc(vUv+o);
+      float w = smoothstep(r*c0-1.5, r*c0+.5, cs + .5);
+      acc += texture2D(src, vUv+o).rgb*w; wsum += w; }
+    gl_FragColor = linearToOutputTexel(vec4(acc/max(wsum,1e-3), 1.)); }` }));
+// final copy with sRGB handled by the renderer output (we render to screen with linear->sRGB in the shader chunk)
+dofScene.children[0].material.toneMapped = false;
+
+// ---------- per-frame state ----------
+const tmpV = new THREE.Vector3();
+function applyLight(L, f) {
+  hemi.color.set(L.sky); hemi.groundColor.set(L.ground); hemi.intensity = L.hemi;
+  sun.color.set(L.sun); sun.intensity = L.sunI;
+  scene.fog.color.set(L.fog); scene.fog.near = L.fogNear; scene.fog.far = L.fogFar;
+  skyU.top.value.set(L.skyTop); skyU.hor.value.set(L.skyHor); skyU.sunCol.value.set(L.sunDisc || '#000'); skyU.sunSize.value = L.sunSize || 0;
+  inkU.sat.value = L.sat; inkU.gain.value.set(L.gain || '#ffffff'); inkU.lift.value.set(L.lift || '#000000');
+  waterU.deep.value.set(L.waterDeep); waterU.shal.value.set(L.waterShal); waterU.glint.value.set(L.glint);
+}
+function placeSun(L, focus) {
+  // sun direction from azimuth/elevation in world space
+  const az = rx(L.az), el = rx(L.el); tmpV.set(Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az));
+  skyU.sunDir.value.copy(tmpV);
+  sun.position.copy(focus).addScaledVector(tmpV, 80); sun.target.position.copy(focus);
+  const ext = L.shadowExt || 30, sc = sun.shadow.camera; sc.left = -ext; sc.right = ext; sc.top = ext; sc.bottom = -ext; sc.near = 1; sc.far = 200; sc.updateProjectionMatrix();
+}
+
+function worldState(S, f) {
+  // ---- scene switch: bridge | city | room (city is the default modern layer) ----
+  const sc = S.scene ?? 'city';
+  const bridgeOn = sc === 'bridge';
+  world.visible = bridgeOn; city.visible = sc === 'city'; room.visible = sc === 'room'; glass.visible = sc === 'glass'; market.visible = sc === 'market';
+  voice.visible = sc === 'city' && S.voiceProps !== false; // the voice props layer onto the city street (#6 hides them via voiceProps:false)
+  batt.visible = sc === 'city'; // the battery props layer onto the city street
+  ocean.visible = sc === 'ocean';
+  // ---- voice: globe spin, speaker shake/hide, check light, fork pulse, air/bone rings ----
+  if (sc === 'city') {
+    globeBall.rotation.y = f * 0.01; // exactly one slow turn over the short
+    // ---- batt (#6): % board repaint, voltmeter needle, cell ions, voltage bar, trapped glow ----
+    const bk = S.pct ?? 20, bd = S.pctDark ?? 0;
+    if (bk !== battLastPct || bd !== battLastDark) { battLastPct = bk; battLastDark = bd; paintPct(bk, bd); Mbat.pctMat.map.needsUpdate = true; }
+    const nd = S.needleDeg ?? -0.7; // voltmeter needle: negative = green/left, positive = red/right
+    voltNeedle.rotation.z = -nd;
+    const vf = Math.max(0, Math.min(1, (0.85 - nd) / 1.55)); // ROUND 3c (f680): the needle convention is negative=green/full, positive=red/dead (see story.js needleDegAt) — so vf=1 at nd=-0.7 and vf=0 at nd=+0.85. The 3b rewrite (nd+0.7) inverted the HEIGHT (90% full while the needle sat in the red). Height restored; the ROUND 3 colour fix (green at vf=1, red at vf=0) stays.
+    voltFill.scale.y = Math.max(0.02, vf); // bottom-pivot geometry: position stays at the bar's foot (y 0.9)
+    Mbat.voltFillMat.color.setRGB(0.25 + 0.5 * (1 - vf), 0.68 - 0.49 * (1 - vf), 0.35 - 0.16 * (1 - vf)); // ROUND 3 (f680): the lerp was inverted (red at full, green at dead) — green = full, red = empty
+    const sp = S.ionSpeed ?? 1; // ions drift cathode -> anode; near-still when frozen
+    for (let i = 0; i < ions.length; i++) {
+      const p = ((f * 0.02 * sp + i / 6) % 1);
+      ions[i].position.y = 2.05 - p * 0.67;
+    }
+    Mbat.electroMat.opacity = 0.12 + 0.35 * sp; // electrolyte glow dims as it thickens
+    const trapk = S.trapK ?? 0;
+    Mbat.trapGlowMat.opacity = trapk * (0.4 + 0.18 * Math.sin(f * 0.21)); // trapped core pulses slowly
+    const sk = S.shakeK ?? 0; // ROUND 2 (f330): the card-drawn speaker was hidden behind the torso — the 3D speaker now LIFTS into the hands f311-362 (hands at card [220,660]/[380,660] = world y 0.73, x -28 +/- 0.14)
+    if (f >= 311 && f < 362) { speaker3.position.set(-27.78, 0.78, -9.6); speaker3.rotation.z = Math.sin(f * 1.2) * 0.12 * sk; speaker3.rotation.x = Math.sin(f * 1.7) * 0.06 * sk; } // ROUND 3 (f330): the lifted speaker projected 0.22 m left of the hero's centre, so the R hand missed its edge — shifted right to meet the card hands
+    else { speaker3.position.set(-28, 0.53, -9.3); speaker3.rotation.z = f >= 362 ? 0.12 : 0; speaker3.rotation.x = 0; } // crooked set-down after f362 (ROUND 4: the -27.62 shift floated the speaker BESIDE the crate — it must sit at the crate's x=-28; the on-screen off-centre is natural perspective)
+    const tk = S.truthK ?? 0; // the green check lights on "truth." (f433)
+    Mvoice.checkMat.opacity = tk; Mvoice.checkTick.opacity = tk;
+    airArrow.position.y = airArrow.userData.baseY + ((f >= 520 && f < 535) ? Math.sin(f * 0.5) * 0.05 : 0); // blue arrow pulses on "two"
+    boneArrow.position.y = boneArrow.userData.baseY + ((f >= 535 && f < 550) ? Math.sin(f * 0.5) * 0.05 : 0); // orange arrow pulses on "paths:"
+    const ak = S.airK ?? 0;
+    for (let i = 0; i < 3; i++) { // S6: thin fast blue rings race mouth -> ear panel (z -9.8 -> -14.5)
+      const ph = ((f * 0.03 + i / 3) % 1);
+      airRings[i].position.z = -9.8 - ph * 4.7; airRings[i].scale.setScalar(0.4 + ph * 1.2);
+      airRings[i].material.opacity = (f < 596 ? ak : 0) * (1 - ph) * 0.9; airRings[i].visible = f < 596 && ak > 0.01;
+      const phf = ((f * 0.025 + i / 3) % 1); // S8: blue rings drift hero -> friends (z -10.2 -> -12)
+      airRingsF[i].position.z = -10.2 - phf * 1.8; airRingsF[i].scale.setScalar(0.4 + phf * 0.9);
+      airRingsF[i].material.opacity = (f >= 698 ? ak : 0) * (1 - phf) * 0.8; airRingsF[i].visible = f >= 698 && ak > 0.01;
+      const pb = ((f * 0.008 + i / 3) % 1); // S7: thick slow orange rings pulse INSIDE the skull panel
+      boneRings[i].scale.setScalar(0.3 + pb * 1.0);
+      boneRings[i].material.opacity = (S.boneK ?? 0) * (1 - pb) * 0.95; boneRings[i].visible = (S.boneK ?? 0) > 0.01;
+    }
+    micGrille2.rotation.y = f * 0.02; micGrille4.rotation.y = f * 0.02;
+  }
+  // ---- glass: planet spin, particle swirl, anemometer, sea dissolve, heat glow, drop, storm ----
+  if (sc === 'glass') {
+    planetDisc.rotation.y = (f * Math.PI * 2) / 904; // exactly one turn over the short: f904 matches f0, so the loop-back is exact
+    const pk = S.particleK ?? 0;
+    particleSwirl.rotation.y = f * 0.06 * (0.2 + pk);
+    particleSwirl.visible = pk > 0.01;
+    const wk = S.windK ?? 0;
+    anemoCups.rotation.y = f * (0.06 + 0.7 * wk);
+    sockCone.rotation.z = -Math.PI / 2 + Math.sin(f * 0.11) * 0.06 * (0.3 + wk);
+    const sk = S.seaK ?? 1; // sea panel dissolves into haze on "Not even close."
+    Mglass.seaMat.opacity = sk;
+    Mglass.hazeMat.opacity = (1 - sk) * 0.85;
+    seaPanel.visible = sk > 0.01; seaHaze.visible = sk < 0.99;
+    const hk = S.heatK ?? 0;
+    Mglass.heatGlow.opacity = 0.55 * hk;
+    const dk = S.dropK ?? 0; // single drop falls from the puff into the palm (y 4.8 -> 0.9)
+    dropMesh.visible = dk > 0 && dk < 1;
+    dropMesh.position.y = 4.8 - dk * 3.9;
+    Mglass.steam.opacity = S.steamK ?? 0;
+    steamMesh.scale.setScalar(1 + (1 - (S.steamK ?? 0)) * 0.8);
+    const gk = S.glassK ?? 0; // stuck shards quiver in the post while the storm blows
+    for (let i = 0; i < stuckShards.length; i++) {
+      const sh = stuckShards[i];
+      sh.rotation.z = sh.userData.baseRz + Math.sin(f * 0.9 + i * 2.1) * 0.05 * gk;
+    }
+    glass.traverse((o) => { if (o.userData.spin) o.rotation.y = f * 0.01; });
+  }
+  for (const c of clouds) c.visible = sc === 'city' || sc === 'bridge' || sc === 'glass'; // the bridge-scene cloud billboards are giant white blobs over the planet in the night sky
+  // moving traffic: wrap along the road, spin the wheels
+  if (S.traffic !== 0) {
+    for (const c of cars) {
+      const d = (c.x0 + c.dir * c.speed * f / 30 + 130 + 260) % 260 - 130;
+      c.g.position.x = d;
+      for (const w of c.wheels) w.rotation.y = -c.dir * (c.x0 + c.speed * f / 30) / 0.26;
+    }
+  } else for (const c of cars) c.g.position.x = c.x0;
+  // room TV flicker
+  Mroom.screen.emissiveIntensity = 0.75 + 0.25 * Math.sin(f * 0.9) * Math.sin(f * 0.23 + 1);
+  // night: windows/signs/lamps breathe slightly
+  const nightK = S.night ? 1 : 0.25;
+  for (const w of cityWindows) if (w.material.emissiveIntensity !== undefined) w.material.emissiveIntensity = (w.material === Mcity.winLit ? 0.85 : 0.8) * nightK + 0.08;
+  // temple collapse
+  const k = S.collapse; // 0..1+
+  columns.forEach((c, i) => {
+    const ord = (i * 7) % columns.length, t = Math.min(1, Math.max(0, (k * 1.6 - ord / columns.length * 0.6)));
+    const e = t * t; c.rotation.set(0, 0, 0); c.position.copy(c.userData.base);
+    if (t > 0) { const dir = (i % 3) - 1 || 1; c.rotation.z = dir * e * 1.45; c.rotation.x = ((i % 2) * 2 - 1) * e * 0.35; c.position.y -= e * 0.4; }
+  });
+  const kr = Math.min(1, Math.max(0, k * 1.4 - 0.15)), er = kr * kr;
+  entab.position.copy(entab.userData.base); entab.position.y -= er * 7.6; entab.rotation.set(er * 0.1, 0, er * 0.22);
+  roofG.position.copy(roofG.userData.base); roofG.position.y -= er * 8.2; roofG.rotation.set(-er * 0.12, 0, -er * 0.38);
+  cella.scale.y = 1 - er * 0.45; cella.position.y = 5.1 - er * 1.6;
+  // banner: waves, falls in the collapse, gone later
+  bannerG.visible = S.banner !== 'gone';
+  bannerG.rotation.x = S.banner === 'fall' ? -Math.min(1.45, Math.pow(Math.max(0, S.bannerFall), 2) * 1.45) : 0;
+  const pa = bannerCloth.geometry.attributes.position, base = bannerCloth.userData.cloth;
+  for (let i = 0; i < pa.count; i++) { const x = base[i * 3], y = base[i * 3 + 1]; const amp = (1.4 - (y + 1.4)) * 0; pa.setZ(i, Math.sin(f * 0.18 + x * 3.2 + y * 1.3) * 0.08 * (x + 0.7)); }
+  pa.needsUpdate = true;
+  // age: moss / ivy on the gate and the hut
+  for (const m of gateStone) m.material = S.old ? M.stoneMoss : M.stone;
+  eagle.visible = !S.old;
+  // broken brace in shot 8
+  const br = braces[2]; br.userData.p0 = br.userData.p0 || br.position.clone(); br.userData.r0 = br.userData.r0 ?? br.rotation.z;
+  br.position.copy(br.userData.p0); br.rotation.set(0, 0, br.userData.r0);
+  if (S.braceFall > 0) { const t = S.braceFall; br.position.y -= 0.5 * 9.8 * t * t * 0.55; br.position.x += t * 0.6; br.rotation.z = br.userData.r0 + t * 1.3; br.rotation.x = t * 0.5; br.visible = br.position.y > -0.4; }
+  else br.visible = true;
+  waterU.t.value = f / 30;
+  // ---- market layer animation (short #7): footstep trail, fridge door, entrance doors, coin glint ----
+  if (typeof Mmarket !== 'undefined') {
+    Mmarket.trailMat.opacity = (S.footK ?? 0) * 0.8; // footprints light up f454-497 (P6) — ROUND 2: full opacity read as puddles
+    coinPile.visible = f >= 888; // re-keyed 2026-12-10: the pile belongs to the P10 reveal only (was f790)
+    coinPile.scale.setScalar(f < 888 ? 0.001 : f < 914 ? 0.001 + (f - 888) / 26 * 0.999 : 1); // grows in f888-914, full size on "that" f914
+    fridgeDoor.rotation.y = -(S.doorK ?? 0) * 1.9; // dairy case door swings open f830-850 (P9)
+    const entK = f < 24 ? f / 24 : f < 150 ? 1 : f < 180 ? 1 - (f - 150) / 30 : 0; // re-keyed 2026-12-10: auto-doors open f0-24, close f150-180 (was open f6-30 / close f180-219)
+    entL.position.x = -56.5 - entK * 0.95; entR.position.x = -55.5 + entK * 0.95;
+    Mmarket.coinGlowMat.opacity = (S.coinK ?? 0) * (0.45 + 0.4 * Math.sin(f * 0.3)); // coins glint f920-940 (P10b)
+  }
+
+  // ---- ocean layer animation (short #8): shark swim/sink, ram flow, school, bubbles ----
+  if (sc === 'ocean') {
+    const cf = f >= 863 ? 0 : f; // LOOP-BACK FREEZE: every ambient-motion driver uses cf, so f881 is pixel-identical to f0
+    const SH = S.shark || { x: -18, y: 2.5, z: -16, swimK: 0.5, flowK: 0, sinkK: 0, pitch: 0 };
+    shark.position.set(SH.x, SH.y, SH.z);
+    shark.rotation.z = SH.pitch || 0;
+    // REBUILD NOTE: the tail phase and streak speed use CONSTANT rates (cf * 0.4 /
+    // 0.117) — the original sketch multiplied the rate by swimK, which snaps the
+    // tail/streak phase by ~40 rad in one frame at the f267->f281 swimK jump
+    // (1.0 -> 1.4). The lunge still reads via forward speed + flow opacity.
+    const ph = cf * 0.4;
+    const amp = 0.25 * Math.min(1, SH.swimK + 0.15);
+    sharkTail.rotation.y = Math.sin(ph) * amp;
+    sharkBody.rotation.y = Math.sin(ph) * 0.03 * Math.min(1, SH.swimK + 0.15); // stiff body, slight sway
+    // ram flow: streaks stream mouth -> gills while swimming, freeze + fade when stopped
+    const fl = SH.flowK ?? 0, spd = 0.117;
+    for (const st of flowStreaks) {
+      const prog = ((cf * spd + st.userData.phase) % 1);
+      st.position.set(2.5 - prog * 3.4, -0.05 + Math.sin(st.userData.phase * 20) * 0.12, (st.userData.phase % 2 ? 0.38 : -0.38));
+      st.material.opacity = fl * 1.0 * (1 - prog * 0.6);
+      st.visible = fl > 0.01;
+    }
+    for (const j of slitJets) {
+      const prog = ((cf * spd + j.userData.phase) % 1);
+      j.position.set(1.35 - prog * 0.5, 0.05, j.userData.side * (0.5 + prog * 0.35));
+      j.rotation.x = j.userData.side * 0.5;
+      j.material.opacity = fl * 0.85 * (1 - prog * 0.5);
+      j.visible = fl > 0.01;
+    }
+    for (const ch of flowChevrons) {
+      const prog = ((cf * spd + ch.userData.phase) % 1);
+      ch.position.set(3.2 - prog * 1.2, 0.35, 0);
+      ch.material.opacity = fl * 0.9 * (1 - prog * 0.5);
+      ch.visible = fl > 0.5;
+    }
+    // reef school: hover in place, mouths + opercula pulsing (~1.7 Hz), tails barely moving
+    school.visible = (S.schoolK ?? 0) > 0.02;
+    for (const fsh of schoolFish) {
+      fsh.position.y = fsh.userData.baseY + Math.sin(cf * 0.05 + fsh.userData.ph) * 0.05;
+      fsh.userData.operculum.rotation.y = Math.sin(cf * 0.35 + fsh.userData.ph) * 0.25;
+      fsh.userData.tail.rotation.y = Math.sin(cf * 0.15 + fsh.userData.ph) * 0.15;
+    }
+    // fleeing fish: bolt east on the P3 lunge, tails wagging fast; parked otherwise
+    const flee = S.fleeK ?? 0;
+    for (const fsh of fleeFish) {
+      const bolt = flee * Math.min(1, Math.max(0, (f - 281) / 40));
+      fsh.position.x = fsh.userData.baseX + bolt * 12;
+      fsh.userData.tail.rotation.y = Math.sin(cf * (0.15 + flee * 0.75) + fsh.userData.ph) * (0.15 + flee * 0.25);
+    }
+    // distant silhouettes: slow drift
+    for (const fsh of farFish) fsh.position.x = fsh.userData.baseX + Math.sin(cf * 0.01 + fsh.userData.ph) * 2;
+    // regulator bubbles: rise 3 m from the diver's mouth, looping
+    const DV = S.diver || { x: -52, y: 0.9, z: -10 };
+    for (const b of bubbles) {
+      const prog = ((cf * 0.02 + b.userData.ph) % 1);
+      b.position.set(DV.x + 0.1 + Math.sin(b.userData.ph * 20) * 0.1, 1.9 + prog * 3, DV.z + 0.3);
+      b.visible = (S.bubbleK ?? 0) > 0.01;
+    }
+    // kelp sway + god-ray shimmer + marine snow drift
+    for (const k of kelpBlades) k.rotation.z = k.userData.baseRz + Math.sin(cf * 0.11 + k.userData.ph) * 0.08;
+    for (const ry of godRays) ry.material.opacity = 0.08 * (0.8 + 0.2 * Math.sin(cf * 0.05 + ry.userData.ph));
+    for (const s of snowPts) s.position.y = s.userData.baseY - ((cf * 0.01 + s.userData.ph) % 1) * 2;
+  }
+}
+
+function drawActors(list, cam) {
+  cards.forEach((c) => { c.mesh.visible = c.blob.visible = false; });
+  list.forEach((a, i) => {
+    const c = getCard(i);
+    c.draw(a.key, a.draw);
+    c.mesh.visible = true; c.mesh.position.set(a.x, a.y, a.z);
+    const s = a.s || 1; c.mesh.scale.set(s * (a.flip ? -1 : 1), s, s);
+    c.mesh.rotation.set(0, Math.atan2(cam.position.x - a.x, cam.position.z - a.z) + (a.yaw || 0), a.roll || 0);
+    c.mat.color.set(a.tint || '#ffffff'); c.mat.opacity = a.alpha ?? 1;
+    c.mesh.castShadow = a.shadow !== false;
+    c.mesh.renderOrder = a.order || 2;
+    if (a.blob !== false && a.y < DECK + 0.5) { c.blob.visible = true; c.blob.position.set(a.x, (a.ground ?? DECK) + 0.02, a.z); c.blob.scale.set(0.95 * s, 0.6 * s, 1); }
+  });
+}
+
+const helmetState = (h) => {
+  helmet.visible = !!h; if (!h) return;
+  helmet.position.set(h.x, h.y, h.z); helmet.rotation.set(h.rx || 0, h.ry || 0, h.rz || 0); helmet.scale.setScalar(h.s || 0.17);
+};
+
+const swapForNd = (on) => {
+  scene.traverse((o) => {
+    if (!o.isMesh) return;
+    if (on) {
+      o.userData.mat0 = o.material;
+      if (o.userData.ndSkip) { o.userData.vis0 = o.visible; o.visible = false; return; }
+      if (o === sky || o.userData.sky) { o.userData.vis0 = o.visible; o.visible = false; return; }
+      o.material = o.userData.nd || ndMat;
+    } else {
+      o.material = o.userData.mat0; if (o.userData.vis0 !== undefined) { o.visible = o.userData.vis0; delete o.userData.vis0; }
+    }
+  });
+};
+
+window.renderFrame = (f) => {
+  const S = shotAt(f), L = lightFor(S, f), C = camAt(f);
+  applyLight(L, f);
+  camera.position.set(...C.pos); camera.up.set(0, 1, 0); camera.lookAt(...C.look); camera.rotateZ(rx(C.roll || 0));
+  camera.fov = C.fov; camera.updateProjectionMatrix(); camera.updateMatrixWorld();
+  const W_ = worldAt(f); worldState(W_, f);
+  placeSun(L, new THREE.Vector3(...(C.shadowAt || C.look)));
+  drawActors([...actorsAt(f, T), ...fxAt(f, T)], camera);
+  helmetState(W_.helmet);
+  sky.position.copy(camera.position);
+  for (const c of clouds) c.quaternion.copy(camera.quaternion);
+  // pass A: colour
+  renderer.setRenderTarget(rtColor); renderer.setClearColor(0x000000, 1); renderer.clear(); renderer.render(scene, camera);
+  // pass B: normal + depth
+  const fog = scene.fog; scene.fog = null; const sm = renderer.shadowMap.enabled; renderer.shadowMap.enabled = false; renderer.shadowMap.autoUpdate = false;
+  swapForNd(true); renderer.setRenderTarget(rtNd); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.render(scene, camera); swapForNd(false);
+  scene.fog = fog; renderer.shadowMap.enabled = sm; renderer.shadowMap.autoUpdate = true;
+  if (window.DEBUG_ND) { const dm = new THREE.MeshBasicMaterial({ map: rtNd.texture }); const ds = fs(dm); renderer.setRenderTarget(null); renderer.render(ds, fsCam); return true; }
+  // ink + grade
+  const D = dofAt(f);
+  inkU.px.value = 2.5; inkU.flash.value = window.DEBUG_E ? -1 : (C.flash || 0); inkU.vig.value = L.vig ?? 0.22;
+  renderer.setRenderTarget(rtInk); renderer.render(inkScene, fsCam);
+  // lens
+  dofU.focus.value = D.focus; dofU.cinf.value = D.cinf; dofU.near.value = D.near ?? 1;
+  renderer.setRenderTarget(null); renderer.render(dofScene, fsCam);
+  return true;
+};
+window.TOTAL = TOTAL;
+window.ready = true;
