@@ -92,6 +92,16 @@ export const camAt = (f) => {
   else for (let i = 0; i < KEYS.length - 1; i++) if (f >= KEYS[i].f && f <= KEYS[i + 1].f) {
     const t = smooth((f - KEYS[i].f) / (KEYS[i + 1].f - KEYS[i].f)), a = KEYS[i], b = KEYS[i + 1];
     c = { pos: lerp3(a.pos, b.pos, t), look: lerp3(a.look, b.look, t), fov: lerp(a.fov, b.fov, t), roll: 0 };
+    // hold creep: gentle fov breathing inside hold segments (identical keys)
+    // so settled shots never freeze — the kit's own rule ("every hold creeps").
+    // Amplitude scales with hold length (constant creep rate); exactly 0 at
+    // every key, so the f880 loop-back key stays exact OPEN.
+    const same = JSON.stringify([a.pos, a.look, a.fov]) === JSON.stringify([b.pos, b.look, b.fov]);
+    if (same) {
+      const L = b.f - a.f, u = (f - a.f) / L;
+      const amp = Math.min(0.02, 0.0003 * L);
+      c.fov *= 1 - amp * (1 - Math.abs(2 * u - 1)); // triangle breathing: constant slope, 0 at both keys
+    }
   }
   return c;
 };
@@ -214,7 +224,7 @@ export const actorsAt = (f, T) => {
     const chipFade = ef < 53 ? 1 : Math.max(0, 1 - (ef - 53) / 13);       // the erased chip
     const chipFall = ef < 53 ? 0 : Math.min(26, (ef - 53) * 2);
     const burst = ef >= 392 ? ramp(ef, 392, 409) : 0;                     // P4 chips fly OUT
-    const brushX = ef < 125 ? 150 + ((ef % 40) / 40) * 180 : 480;          // scrub sweep (P1)
+    const brushX = 150 + ((ef % 60) / 60) * 180;                          // scrub sweep, slow continuous (P1-P4 + loop-back)
     out.push({ key: 'brain' + f + q(gaugeK, 2) + (blinkAt(f, 7) > 0 ? 'b' : ''),
       draw: (p) => {
         // tall plinth, grounded: from the brain down to the card's ground line
@@ -232,7 +242,7 @@ export const actorsAt = (f, T) => {
         if (ef < 76) {
           p.g.save(); p.g.globalAlpha = chipFade; drawChip(p, 220, 330 + chipFall, '#8d949c'); p.g.restore();
         }
-        if (ef < 125) drawBrush(p, brushX, 330); // scrub brush sweeping (P1)
+        if (ef < 698) drawBrush(p, brushX, 330); // scrub brush sweeping while the brain is on screen in daylight
         // false-belief storage gauge ON the plinth face (P3): fills red to FULL on
         // "space", drains on "opposite"
         p.poly([[340, 640], [390, 640], [390, 920], [340, 920]], '#f2f6f8', 3);
@@ -293,9 +303,10 @@ export const actorsAt = (f, T) => {
         p.poly([[440, 860], [540, 860], [540, 878], [440, 878]], '#8d949c', 2); // lifted slab lip
         // kerb seat the hero sits on
         p.poly([[40, 780], [300, 780], [300, 840], [40, 840]], '#9a978e', 4);
+        const trace = f < 503 ? 0 : Math.min(1, (f - 503) / 32); // fingertip travels down the crack (330,720)->(345,770) over f503-535
         T.poseFront(p, HERO, { at: [-140, 0], expr0: f < 503 ? 'curious' : f < 519 ? 'attentive' : 'worried',
           look: 0.3, blink: blinkAt(f, 7), seed: 7, facing: 1, sit: { seatY: 792, face: 1 }, headTilt: 8,
-          L: { kind: 'reach', t: [240, 730] }, R: { kind: 'reach', t: [330, 720] } });
+          L: { kind: 'reach', t: [240, 730] }, R: { kind: 'reach', t: [330 + 15 * trace, 720 + 50 * trace] } });
       },
       x: 0, y: 0.18, z: -12.5, s: 1.4, tint, order: 3, ground: 0.18 });
   }
