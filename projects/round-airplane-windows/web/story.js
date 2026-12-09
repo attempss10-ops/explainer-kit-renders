@@ -114,8 +114,30 @@ export const camAt = (f) => {
     const t = smooth((f - KEYS[i].f) / (KEYS[i + 1].f - KEYS[i].f)), a = KEYS[i], b = KEYS[i + 1];
     c = { pos: lerp3(a.pos, b.pos, t), look: lerp3(a.look, b.look, t), fov: lerp(a.fov, b.fov, t), roll: 0 };
   }
+  // Hold drift (QC fix 2026-12-10): the settled holds rendered near-identical
+  // frames — 9 ffmpeg freeze spans, 5.8 s (P1 opening f0-84, P3 tail f273-300,
+  // P7a trace f480-534, P8 early f668-685). A slow 5 cm camera float plus a
+  // small head/torso sway on the hero (swayAt in actorsAt) keeps the frame
+  // alive without reading as shake. Gated to the holds only: the envelope is
+  // exactly 0 elsewhere, so already-rendered frames outside the windows are
+  // pixel-identical and the f977 loop-back frame stays byte-identical to f0.
+  const d = driftAt(f);
+  c.pos = [c.pos[0] + d[0], c.pos[1] + d[1], c.pos[2] + d[2]];
   return c;
 };
+
+// ---- hold windows shared by the camera drift and the actor sway ----
+const HOLD_W = [[0, 188], [215, 299], [456, 556], [658, 803]];
+const holdAmp = (f) => {
+  let a = 0;
+  for (const [x, y] of HOLD_W) if (f >= x && f <= y) a = Math.max(a, smooth(Math.min((f - x) / 15, (y - f) / 15, 1)));
+  return a;
+};
+const driftAt = (f) => {
+  const a = holdAmp(f) * 0.05; // metres, ~5 cm max
+  return [a * Math.sin(f * 0.13), a * 0.6 * Math.sin(f * 0.17 + 1.3), a * Math.cos(f * 0.11 + 0.6)];
+};
+const swayAt = (f, seed) => holdAmp(f) * (Math.sin(f * 0.11 + seed * 1.7) + 0.5 * Math.sin(f * 0.29 + seed * 2.3));
 
 // ---------- the hero's path (he walks east along the apron during the travel legs) ----------
 // heroX: the walk is hidden inside the camera travel (the camera and the hero
@@ -197,58 +219,58 @@ export const actorsAt = (f, T) => {
   if (f < 189) { // P1+P2: pointing UP at the window row — calm, establishing
     out.push({ key: 'heroP1' + (f >= 123 ? 'cur' : 'neu') + (blinkAt(f, 3) > 0 ? 'b' : ''),
       draw: (p) => { T.poseFront(p, HERO, { expr0: f >= 123 ? 'smile' : 'neutral',
-        look: f >= 113 ? 0.2 : 0.35, blink: blinkAt(f, 3), seed: 3, facing: 1, headTilt: -8,
-        tilt: 2, bob, L: 'hang', R: { kind: 'reach', t: [500, 230] } }); drawHeroKit(p); },
+        look: f >= 113 ? 0.2 : 0.35, blink: blinkAt(f, 3), seed: 3, facing: 1, headTilt: -8 + swayAt(f, 3) * 2,
+        tilt: 2 + swayAt(f, 3), bob, L: 'hang', R: { kind: 'reach', t: [500, 230] } }); drawHeroKit(p); },
       x: H.x, y: 0, z: -10, s: 0.78, order: 3, ground: 0 });
   } else if (f < 300) { // P3: L offers on "Why", R points house then car
     const pointing = f >= 273 ? (f >= 293 ? 'car' : 'house') : 'ask';
     out.push({ key: 'heroP3' + pointing + (blinkAt(f, 3) > 0 ? 'b' : ''),
       draw: (p) => { T.poseFront(p, HERO, { expr0: f >= 241 && f < 273 ? 'squint' : 'smile',
-        look: 0.25, blink: blinkAt(f, 3), seed: 3, facing: 1, headTilt: f >= 273 ? 4 : 2,
-        tilt: f >= 273 ? 4 : 2, bob, L: f < 273 ? 'offer' : 'hang',
+        look: 0.25, blink: blinkAt(f, 3), seed: 3, facing: 1, headTilt: (f >= 273 ? 4 : 2) + swayAt(f, 3) * 2,
+        tilt: (f >= 273 ? 4 : 2) + swayAt(f, 3), bob, L: f < 273 ? 'offer' : 'hang',
         R: f < 273 ? 'offer' : { kind: 'reach', t: f < 293 ? [180, 420] : [440, 420] } }); drawHeroKit(p); },
       x: H.x, y: 0, z: -10, s: 0.78, order: 3, ground: 0 });
   } else if (f < 395) { // P4: both hands glide along the cheatline; smug on "sleek"
     const smug = f >= 370;
     out.push({ key: 'heroP4' + (smug ? 'smug' : 'glide') + Math.floor(f / 8) + (blinkAt(f, 3) > 0 ? 'b' : ''),
       draw: (p) => { T.poseFront(p, HERO, { expr0: 'smile',
-        look: 0.3, blink: blinkAt(f, 3), seed: 3, facing: 1, headTilt: 3,
-        tilt: 3, bob, L: { kind: 'reach', t: [200, 480] }, R: { kind: 'reach', t: [430, 420] } }); drawHeroKit(p); },
+        look: 0.3, blink: blinkAt(f, 3), seed: 3, facing: 1, headTilt: 3 + swayAt(f, 3) * 2,
+        tilt: 3 + swayAt(f, 3), bob, L: { kind: 'reach', t: [200, 480] }, R: { kind: 'reach', t: [430, 420] } }); drawHeroKit(p); },
       x: H.x, y: 0, z: -10, s: 0.78, order: 3, ground: 0 });
   } else if (f < 435) { // P5: "Not even close." — palm-out stop + head shake
     const shake = (f % 8 < 4) ? -4 : 4; // head shakes "no" across the phrase
     out.push({ key: 'heroP5' + Math.floor(f / 4) + (blinkAt(f, 3) > 0 ? 'b' : ''),
       draw: (p) => { T.poseFront(p, HERO, { expr0: f >= 427 ? 'grin' : 'stern',
-        look: 0.2, blink: blinkAt(f, 3), seed: 3, facing: 1, headTilt: shake,
-        tilt: -4, bob, L: f >= 427 ? 'offer' : 'hang', R: { kind: 'push', t: [440, 320] } }); drawHeroKit(p); },
+        look: 0.2, blink: blinkAt(f, 3), seed: 3, facing: 1, headTilt: shake + swayAt(f, 3) * 2,
+        tilt: -4 + swayAt(f, 3), bob, L: f >= 427 ? 'offer' : 'hang', R: { kind: 'push', t: [440, 320] } }); drawHeroKit(p); },
       x: H.x, y: 0, z: -10, s: 0.78, order: 3, ground: 0 });
   } else if (f < 476) { // P6: "In the 1950s," — hero looks up at the Comet's square window row
     out.push({ key: 'heroP6' + (f >= 466 ? 'smile' : 'neu') + (blinkAt(f, 3) > 0 ? 'b' : ''),
       draw: (p) => { T.poseFront(p, HERO, { expr0: f >= 466 ? 'smile' : 'neutral',
-        look: 0.3, blink: blinkAt(f, 3), seed: 3, facing: 1, headTilt: 5,
-        tilt: 4, bob, L: 'hang', R: { kind: 'reach', t: [440, 380] } }); drawHeroKit(p); },
+        look: 0.3, blink: blinkAt(f, 3), seed: 3, facing: 1, headTilt: 5 + swayAt(f, 3) * 2,
+        tilt: 4 + swayAt(f, 3), bob, L: 'hang', R: { kind: 'reach', t: [440, 380] } }); drawHeroKit(p); },
       x: H.x, y: 0, z: -10, s: 0.78, order: 3, ground: 0 });
   } else if (f < 556) { // P7a: tracing the square window's top edge, stopping on the corner
     const stern = f >= 534;
     out.push({ key: 'heroP7a' + (stern ? 'stern' : 'trace') + (blinkAt(f, 3) > 0 ? 'b' : ''),
       draw: (p) => { T.poseFront(p, HERO, { expr0: stern ? 'stern' : f >= 479 ? 'smile' : 'neutral',
-        look: 0.3, blink: blinkAt(f, 3), seed: 3, facing: 1, headTilt: 5,
-        tilt: 4, bob, L: 'hang', R: { kind: 'reach', t: [440, 430] } }); drawHeroKit(p); },
+        look: 0.3, blink: blinkAt(f, 3), seed: 3, facing: 1, headTilt: 5 + swayAt(f, 3) * 2,
+        tilt: 4 + swayAt(f, 3), bob, L: 'hang', R: { kind: 'reach', t: [440, 430] } }); drawHeroKit(p); },
       x: H.x, y: 0, z: -10, s: 0.78, order: 3, ground: 0 });
   } else if (f < 636) { // P7b: hands shade the eyes, then R points up at the breaking jet
     const pointing = f >= 588;
     out.push({ key: 'heroP7b' + (pointing ? 'point' : 'shade') + Math.floor(f / 6) + (blinkAt(f, 3) > 0 ? 'b' : ''),
       draw: (p) => { T.poseFront(p, HERO, { expr0: pointing ? (f >= 620 ? 'nervous' : 'shock') : 'stern',
-        look: 0.3, blink: blinkAt(f, 3), seed: 3, facing: 1, headTilt: -12,
-        tilt: 2, bob, L: pointing ? 'hang' : { kind: 'reach', t: [240, 300] },
+        look: 0.3, blink: blinkAt(f, 3), seed: 3, facing: 1, headTilt: -12 + swayAt(f, 3) * 2,
+        tilt: 2 + swayAt(f, 3), bob, L: pointing ? 'hang' : { kind: 'reach', t: [240, 300] },
         R: pointing ? { kind: 'reach', t: [430, 260] } : { kind: 'reach', t: [360, 300] } }); drawHeroKit(p); },
       x: H.x, y: 0, z: -10, s: 0.78, order: 3, ground: 0 });
   } else if (f < 804) { // P8: R palm flat on the demo panel, L wraps the rig edge; recoil on "cracks"
     const recoil = f >= 775;
     out.push({ key: 'heroP8' + (recoil ? 'recoil' : f >= 726 ? 'strain' : 'press') + Math.floor(f / 6) + (blinkAt(f, 3) > 0 ? 'b' : ''),
       draw: (p) => { T.poseFront(p, HERO, { expr0: recoil ? 'shock' : f >= 726 ? 'pained' : 'stern',
-        look: 0.3, blink: blinkAt(f, 3), seed: 3, facing: 1, headTilt: recoil ? 6 : 3,
-        tilt: recoil ? -6 : 4, bob, L: { kind: 'reach', t: [480, 520] },
+        look: 0.3, blink: blinkAt(f, 3), seed: 3, facing: 1, headTilt: (recoil ? 6 : 3) + swayAt(f, 3) * 2,
+        tilt: (recoil ? -6 : 4) + swayAt(f, 3), bob, L: { kind: 'reach', t: [480, 520] },
         R: recoil ? { kind: 'reach', t: [440, 380] } : { kind: 'reach', t: [420, 480] } }); drawHeroKit(p); },
       x: H.x, y: 0, z: -10, s: 0.78, order: 3, ground: 0 });
   } else if (f < 959) { // P9: R index traces the rounded rim; both palms open on "evenly"; arms wide on "millions"; wave on "every"
@@ -256,8 +278,8 @@ export const actorsAt = (f, T) => {
     out.push({ key: 'heroP9' + phase + Math.floor(f / 6) + (blinkAt(f, 3) > 0 ? 'b' : ''),
       draw: (p) => { const ty = 430 + Math.sin((f - 826) * 0.06) * 30; // the finger travels the rim's arc
         T.poseFront(p, HERO, { expr0: phase === 'wave' ? 'smile' : phase === 'wide' ? 'grin' : phase === 'open' ? 'relief' : f >= 840 ? 'relief' : 'stern',
-          look: 0.3, blink: blinkAt(f, 3), seed: 3, facing: 1, headTilt: 3,
-          tilt: phase === 'wide' ? -2 : 3, bob,
+          look: 0.3, blink: blinkAt(f, 3), seed: 3, facing: 1, headTilt: 3 + swayAt(f, 3) * 2,
+          tilt: (phase === 'wide' ? -2 : 3) + swayAt(f, 3), bob,
           L: phase === 'trace' ? 'hang' : phase === 'wave' ? 'wave' : 'offer',
           R: phase === 'trace' ? { kind: 'reach', t: [440, ty] } : phase === 'wave' ? 'wave' : 'offer' }); drawHeroKit(p); },
       x: H.x, y: 0, z: -10, s: 0.78, order: 3, ground: 0 });
