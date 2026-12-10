@@ -12,6 +12,11 @@
 // Key staging (approved): the stranger DOES briefly steady the briefcase handle as the
 // hero sets the case down (P2) — that touch is what makes the poison logic read.
 // The freeze keys +6 f AFTER the word "handle" (f823 -> f829), never before.
+// CORRECTION PASS 2026-12-10 (approved 17:46 IST; corrected cut stays local):
+//  (1) arm stretch f168-192 — hand path via HIPW + lap-riding sit arms (see actorsAt);
+//  (2) door-pass camera pinned through the west half of the doorway (CAMKEYS [168]);
+//  (3) phone beat + walk-out re-framed (CAMKEYS [968]/[1010]/[1045]/[1090]); the exit
+//      camera no longer sits on the hero's path. Loop-back keys [1170]/[1188] UNCHANGED.
 // Reach notes (0.56 m arms): the offer point is the one point both men can reach with
 // leans; floor pick-up / set-down use a deep-bow crouch (trunk pitch 0.75) — a straight
 // arm from standing or sitting cannot reach a 0.30 m handle. Gate 22 adjudicates.
@@ -81,6 +86,7 @@ export const crowdAt = (f, ctx) => {
     { id: 'T3b', outfit: 'elder', seed: 51, expr: 'smile', style: 'relaxed' },
   ];
   for (const p of pats) {
+    if (p.id === 'T2b' && f >= 150 && f < 205) continue; // CORRECTION: the foreground sitter (hoodie) crowded f180/f193 — out while the camera passes the door and settles; he is out of frame by f205, so only the f150 pop-out can show (checked on stills)
     const st = room.seats.find((s) => s.id === p.id); if (!st) continue;
     out.push({ pos: st.pos, heading: st.heading, gait: 'sit', style: p.style, outfit: p.outfit, seed: p.seed, expr: p.expr });
   }
@@ -94,13 +100,16 @@ const CAMKEYS = [
   [0,    [-17.5, 3.0, -10.0], [-6.5, 1.7, 10.5],  52],  // opening: opposite sidewalk, café frontage
   [110,  [-8.6, 1.65, 6.9],   [-6.0, 1.5, 12.5],  42],  // crossed the street, at the kerb
   [150,  [-5.9, 1.5, 9.4],    [-4.0, 1.2, 12.8],  44],  // at the door
+  [168,  [-6.2, 1.45, 10.5],  [-4.6, 1.2, 12.9],  44],  // CORRECTION: pinned through the west half of the doorway (clear of the centre mullion at -5.9 and both jambs); the old path crossed the wall plane at x -5.32, 2 cm from the east jamb, and f170 was ~85% grey wall
   [185,  [-5.0, 1.4, 11.1],   [-2.2, 0.95, 13.69], 44], // through the door, inside
   [230,  [-2.2, 1.35, 10.9],  [-2.2, 0.95, 13.69], 44], // profile two-shot at T1 (azimuth ~90° to table line)
   [750,  [-2.2, 1.32, 11.15], [-2.2, 0.95, 13.69], 42], // slow push-in holds through the head fake
   [830,  [-2.3, 1.3, 10.9],   [-2.3, 0.8, 13.6],   48], // push-in lands: stranger + briefcase handle in frame
   [940,  [-2.3, 1.3, 10.9],   [-2.3, 0.8, 13.6],   48], // freeze beat holds still
-  [1010, [-3.0, 1.5, 11.0],   [-2.7, 1.2, 13.69],  42], // follows the hero standing
-  [1090, [-8.6, 1.65, 6.9],   [-6.0, 1.5, 10.5],   42], // back out at the door / kerb
+  [968,  [-1.4, 1.6, 12.4],   [-3.0, 1.3, 13.85],  44], // CORRECTION: phone beat — hero's face front-on, phone beside his face (the old framing left him out of frame right and the phone invisible at f968)
+  [1010, [-3.4, 1.7, 9.6],    [-4.3, 1.3, 12.3],   45], // CORRECTION: tracks the hero out through the east glass (old key stared at the empty table while he walked out of frame f990+)
+  [1045, [-7.0, 2.0, 6.0],    [-6.0, 1.3, 10.4],   46], // CORRECTION: outside on the kerb edge, hero at the door, mid-frame
+  [1090, [-11.0, 2.3, 6.6],   [-7.0, 1.3, 7.9],    46], // CORRECTION: off the hero's path on the sidewalk (old key sat ON his path — 1.5 m from him at f1088, extreme close-up); sedan revealed in the pull-back to loop-back
   [1170, [-17.5, 3.0, -10.0], [-6.5, 1.7, 10.5],  52],  // loop-back: the opening framing
   [1188, [-17.5, 3.0, -10.0], [-6.5, 1.7, 10.5],  52],
 ];
@@ -147,6 +156,26 @@ export const actorsAt = (f, T, ctx) => {
   const standPos = [-3.05, 0, 13.69];                          // hero stands beside his chair (not on it)
   const headB = add(sb.pos, [0, 1.35, 0]);
   const cg = caseGrip(ci);
+  // CORRECTION (arm stretch f168-192): lap-riding arm targets for the sit transition.
+  // lapRide(f, side) is the lap-rest point for the body pose interpolated at frame f
+  // (pos standPos -> seat, heading south -> seat-heading) — the hands ride the lap while
+  // the body moves into the chair instead of snapping to the seated table-rest targets
+  // (the old snap put the left hand 40 cm out of reach at f185-192).
+  // setDownR(f) is the right hand's path through the set-down, staged so the body NEVER
+  // rotates while the hand is at a world-fixed low target (that is what swung the target
+  // 0.46 m sideways from the right shoulder mid-turn, R 1.41 at f181): OFFER -> HIPW
+  // f168-178 while the body turns south (HIPW sits by the hip, so the swing is small and
+  // the hand stays near shoulder height), HIPW -> case-grip f178-184 once the turn is
+  // done and the bow is ramping (hand descends straight in front of the shoulder), then
+  // rising to the lap f184-186 so the hand is 50% up before the trunk snaps straighter
+  // into the sit at f185 (the descent is deliberately a frame slower than the bow so the
+  // shoulder is always below the hand's path — f182 was 2 cm out with the faster descent).
+  const lapRide = (f, side) => lapRestW(lerp3(standPos, sa.pos, smooth(ramp(f, 185, 213))), lerp(Math.PI, sa.heading, smooth(ramp(f, 185, 200))), side);
+  const setDownR = (f) => {
+    if (f < 178) return lerp3w(OFFER, HIPW, smooth(ramp(f, 168, 178)));
+    if (f < 184) return lerp3w(HIPW, cg, smooth(ramp(f, 178, 184)));
+    return lerp3w(cg, lapRide(f, 1), smooth(ramp(f, 184, 186)));
+  };
 
   // ---- HERO ---------------------------------------------------------------
   let hPos, hHead, hGen, hArms = {}, hCarry = null, hLook = headB, hLookAmt = 0.7, hExpr = 'neutral', hTrunk = null, hHeadRel = null;
@@ -162,21 +191,25 @@ export const actorsAt = (f, T, ctx) => {
     hPos = [p.x, 0, p.z]; hHead = lerp(0.73, sa.heading, smooth(ramp(f, 140, 165)));
     hGen = { kind: 'transition', from: { kind: 'gait', gait: 'brisk', mood: 'confident', stepMul: 0.9, phase: T.gaitPhase('brisk', LEN_IN, 'confident', 0.9) }, to: { kind: 'stand' }, t: ramp(f, 145, 151), lean: 0.1 };
     hCarry = 'briefcase'; hLook = headB;
-  } else if (f < 168) {                                         // P2: offers the case across the table (the trap)
+  } else if (f < 172) {                                         // P2: offers the case across the table (the trap) — CORRECTION: hold extended 168->172 so the body does not crouch while the hand is still parked at OFFER (that switch put R 9 cm out of reach at f168-174)
     hPos = standPos; hHead = sa.heading; hGen = { kind: 'stand' }; hCarry = 'briefcase'; hLook = headB;
     const u = smooth(ramp(f, 150, 156));
-    hArms.R = { wld: lerp3w([-2.9, 0.78, 13.55], OFFER, u), grip: 'wrap', palm: 'in' };
+    hArms.R = { wld: f >= 168 ? setDownR(f) : lerp3w([-2.9, 0.78, 13.55], OFFER, u), grip: 'wrap', palm: 'in' }; // CORRECTION: the hand starts down at f168, as the stranger releases, while the body is still standing (the old branch held it at OFFER until the crouch began, then the crouch dropped the shoulder out from under it)
     hTrunk = { pitch: 0.02 + 0.33 * u };                        // leans over the table to offer the handle
   } else if (f < 185) {                                         // P2: turns south, deep-bow crouch, sets the case down
-    hPos = standPos; hHead = lerp(sa.heading, Math.PI, smooth(ramp(f, 178, 186))); hCarry = 'briefcase'; hLook = cg;
+    hPos = standPos; hHead = lerp(sa.heading, Math.PI, smooth(ramp(f, 172, 179))); hCarry = 'briefcase'; hLook = cg; // CORRECTION: the turn completes by f179, BEFORE the hand reaches for the floor — the old f178-186 turn overlapped the reach and swung the case-grip target 0.46 m sideways from the right shoulder (R 1.41 at f181)
     hGen = { kind: 'gait', gait: 'crouch', phase: 0.15, mood: 'neutral' };
-    hTrunk = { pitch: 0.35 + 0.40 * smooth(ramp(f, 170, 185)) }; // bow ramps in (no snap from the 0.35 offer lean); the turn waits until f178 so the hand is already descending — a turned + fully bowed body cannot reach back up to the OFFER point (gate 22: f168/f174 were OUT OF REACH)
-    hArms.R = { wld: lerp3w(OFFER, cg, smooth(ramp(f, 170, 185))), grip: 'wrap', palm: 'in' };
+    hTrunk = { pitch: 0.35 + 0.40 * smooth(ramp(f, 178, 184)) }; // CORRECTION: the bow ramps only once the turn is done (f178-184), so the shoulder drops straight toward the case instead of orbiting with the turn
+    hArms.R = { wld: setDownR(f), grip: 'wrap', palm: 'in' }; // hand path staged in setDownR (turn first, then reach)
   } else if (f < 213) {                                         // P2: sits (descent begins on "sits", f174-182 — the dip above is its start)
     const u = smooth(ramp(f, 185, 213));
     hPos = lerp3(standPos, sa.pos, u); hHead = lerp(Math.PI, sa.heading, smooth(ramp(f, 185, 200)));
     hGen = { kind: 'transition', from: { kind: 'gait', gait: 'crouch', phase: 0.15, mood: 'neutral' }, to: { kind: 'sit', style: 'upright' }, t: ramp(f, 185, 213), lean: 0.3 };
-    hArms = { R: { wld: restOn(sa, 1, top), grip: 'relaxed', palm: 'down', assist: false }, L: { wld: restOn(sa, -1, top), grip: 'relaxed', palm: 'down', assist: false } };
+    // CORRECTION: hands ride the lap with the body, then settle to the table edge f200-213,
+    // so f213 meets the seated branch exactly (no snap). R continues its set-down path;
+    // L rides the lap from the start (its hang point is ~7 cm from the lap target).
+    const wT = smooth(ramp(f, 200, 213));
+    hArms = { R: { wld: lerp3w(setDownR(f), restOn(sa, 1, top), wT), grip: 'relaxed', palm: 'down', assist: false }, L: { wld: lerp3w(lapRide(f, -1), restOn(sa, -1, top), wT), grip: 'relaxed', palm: 'down', assist: false } };
     hLook = headB;
   } else if (f < 935) {                                         // P2 (seated) … P11: seated at T1a
     hPos = sa.pos; hHead = sa.heading; hGen = { kind: 'sit', style: 'upright' };
