@@ -1,0 +1,56 @@
+<!doctype html><meta charset="utf-8"><body style="margin:0;background:#9aa7b4"><canvas id="c"></canvas>
+<script type="module">
+import * as T from './toon.js';
+const q = new URLSearchParams(location.search), SET = q.get('set') || 'A', SC = 0.5, CW = 300, CH = 500;
+const sets = {
+  // views: heading relative to camera (camera at +z looking at -z; heading 0 faces the camera)
+  A: { cols: [0, 40, 90, 180, -90].map(d => ({ h: d, label: d + '°' })), rows: [
+    { label: 'stand', mk: (c) => ({ gen: { kind: 'stand' }, expr: 'smirk' }) },
+    { label: 'reach fwd', mk: (c, h) => ({ gen: { kind: 'stand' }, arms: { R: { wld: [0.0 + Math.sin(h) * 0.5, 1.0, 0.5 * Math.cos(h)], grip: 'wrap' } }, expr: 'neutral' }) },
+    { label: 'wave+hips', mk: () => ({ gen: { kind: 'stand' }, arms: { R: 'wave', L: 'hips' }, expr: 'grin' }) },
+    { label: 'point', mk: (c, h) => ({ gen: { kind: 'stand' }, arms: { R: 'point' }, pointDir: [Math.sin(0.3), 0.1, Math.cos(0.3)], expr: 'stern' }) },
+    { label: 'arms crossed', mk: () => ({ gen: { kind: 'stand' }, arms: { R: 'crossed', L: 'crossed' }, expr: 'smirk' }) },
+  ] },
+  B: { cols: [90, 40, 0, 180, -90].map(d => ({ h: d, label: d + '°' })), rows: [
+    { label: 'walk', mk: () => ({ gen: { kind: 'gait', gait: 'walk', phase: 0.12 } }) },
+    { label: 'walk .6', mk: () => ({ gen: { kind: 'gait', gait: 'walk', phase: 0.62 } }) },
+    { label: 'run', mk: () => ({ gen: { kind: 'gait', gait: 'run', phase: 0.15 }, expr: 'determined' }) },
+    { label: 'run .65', mk: () => ({ gen: { kind: 'gait', gait: 'run', phase: 0.66 }, expr: 'determined' }) },
+    { label: 'crouch adv', mk: () => ({ gen: { kind: 'gait', gait: 'crouch', phase: 0.2 }, expr: 'focus' }) },
+  ] },
+  C: { cols: [90, 40, 0, 180, -90].map(d => ({ h: d, label: d + '°' })), rows: [
+    { label: 'run rifle_port', mk: () => ({ gen: { kind: 'gait', gait: 'run', phase: 0.15 }, carry: 'rifle_port', outfit: 'soldier', expr: 'yell' }) },
+    { label: 'march rifle_low', mk: () => ({ gen: { kind: 'gait', gait: 'march', phase: 0.3 }, carry: 'rifle_low', outfit: 'soldier', expr: 'determined' }) },
+    { label: 'aim rifle', mk: () => ({ gen: { kind: 'stand' }, carry: 'rifle_aim', outfit: 'soldier', expr: 'focus' }) },
+    { label: 'sword+shield', mk: () => ({ gen: { kind: 'gait', gait: 'jog', phase: 0.2 }, carry: ['sword_raised', 'shield'], outfit: 'rebel', expr: 'angry' }) },
+    { label: 'flag/briefcase', mk: (c, h, i) => ({ gen: { kind: 'gait', gait: 'walk', phase: 0.3 }, carry: i % 2 ? 'flag' : 'briefcase', outfit: i % 2 ? 'officer' : 'suit', expr: 'neutral' }) },
+  ] },
+  D: { cols: [90, 40, 0, -40, 180].map(d => ({ h: d, label: d + '°' })), rows: [
+    { label: 'sit upright', mk: () => ({ gen: { kind: 'sit', style: 'upright' }, expr: 'neutral' }) },
+    { label: 'sit lean fwd', mk: () => ({ gen: { kind: 'sit', style: 'lean_fwd' }, expr: 'smirk' }) },
+    { label: 'sit relaxed', mk: () => ({ gen: { kind: 'sit', style: 'relaxed' }, arms: { R: 'crossed', L: 'crossed' }, expr: 'sly' }) },
+    { label: 'sit on-table', mk: (c, h) => ({ gen: { kind: 'sit', style: 'lean_fwd' }, arms: { R: { wld: [Math.sin(h) * 0.5, 0.74, Math.cos(h) * 0.5], grip: 'wrap', palm: 'down' }, L: { wld: [Math.sin(h) * 0.45 - Math.cos(h) * 0.12, 0.74, Math.cos(h) * 0.45 + Math.sin(h) * 0.12], grip: 'relaxed', palm: 'down' } }, expr: 'worried' }) },
+    { label: 'far reach', mk: (c, h) => ({ gen: { kind: 'sit', style: 'upright' }, arms: { R: { wld: [Math.sin(h) * 0.95, 0.8, Math.cos(h) * 0.95], grip: 'wrap' } }, expr: 'stern' }) },
+  ] },
+};
+const cfg = sets[SET], cols = cfg.cols, rows = cfg.rows;
+const cv = document.getElementById('c'); cv.width = (CW + 10) * cols.length + 90; cv.height = (CH + 4) * rows.length + 20;
+const g = cv.getContext('2d'); g.fillStyle = '#8fa0b0'; g.fillRect(0, 0, cv.width, cv.height);
+const cam = [0, 1.4, 9];
+const outfits = ['suit', 'suit_p', 'casual', 'hoodie', 'dress'];
+rows.forEach((row, ri) => cols.forEach((col, ci) => {
+  const x0 = 90 + ci * (CW + 10), y0 = 10 + ri * (CH + 4);
+  g.save(); g.translate(x0, y0); g.beginPath(); g.rect(0, 0, CW, CH); g.clip(); g.fillStyle = '#c9d3dc'; g.fillRect(0, 0, CW, CH);
+  g.fillStyle = '#7d8a74'; g.fillRect(0, 975 * SC, CW, CH); g.scale(SC, SC);
+  const h = col.h * Math.PI / 180, spec = row.mk(null, h, ci);
+  const C = T.makeChar(spec.outfit || outfits[ci % outfits.length], 3 + ci, 'adult');
+  const S = { pos: [0, 0, 0], heading: h, s: 1, t: 1.0, ...spec };
+  if (S.arms && S.arms.R && S.arms.R.wld) { /* world targets are given relative to the root (root at origin) */ }
+  const F = T.figure(C, S, { cam }); const p = new T.Pen(g); T.drawFigure(p, F);
+  g.restore();
+  g.fillStyle = '#10151a'; g.font = '13px sans-serif'; if (ri === 0) g.fillText(col.label, x0 + 6, 10 + 0);
+  const rc = F.J.reach; if (rows[ri].label.match(/reach|far|table|point/)) { g.fillStyle = '#b00'; g.font = '12px monospace'; g.fillText('R ' + F.J.reach.R.toFixed(2) + (F.J.clamped.R ? ' CLAMP' : '') + ' lean ' + F.J.trunk.pitch.toFixed(2), x0 + 4, y0 + CH - 6); }
+}));
+rows.forEach((row, ri) => { g.save(); g.fillStyle = '#10151a'; g.font = 'bold 13px sans-serif'; g.translate(14, 10 + ri * (CH + 4) + CH / 2); g.rotate(-Math.PI / 2); g.fillText(row.label, -30, 0); g.restore(); });
+window.__done = true;
+</script>
