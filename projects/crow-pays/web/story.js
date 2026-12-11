@@ -45,10 +45,10 @@ export const lightFor = (S, f) => {
 };
 
 // ---------- one continuous camera path (arrivals on spoken words) ----------
-const OPEN = { pos: [3.4, 2.7, 7.6], look: [0.2, 1.9, 0], fov: 50 };
+const OPEN = { pos: [2.85, 2.55, 6.3], look: [0.35, 1.85, 0], fov: 50 };
 const KEYS = [
   { f: 0, ...OPEN },
-  { f: 100, pos: [3.05, 2.6, 6.9], look: [0.1, 1.95, 0], fov: 49 },
+  { f: 100, pos: [2.6, 2.5, 5.8], look: [0.2, 1.9, 0], fov: 49 },
   { f: 160, pos: [2.6, 2.5, 5.4], look: [0, 1.95, 0], fov: 49 },
   { f: 240, pos: [1.9, 2.45, 4.3], look: [0, 1.95, 0.1], fov: 48 },
   { f: 350, pos: [1.9, 2.45, 4.3], look: [0, 1.95, 0.1], fov: 48 },
@@ -307,7 +307,7 @@ export const actorsAt = (f, T) => {
       if (!pointing) drawTee(p); drawBowl(p, 460, 640, 1);
     }, 'heroMach' + (pointing ? 'p' : shock ? 's' : 'n') + (B > 0 ? 'b' : ''));
   } else if (f < 526) {
-    heroAt(1.75, 0.95, 1.02, (p) => {
+    heroAt(2.35, 1.25, 1.02, (p) => {
       T.poseFront(p, HERO, { expr0: 'nervous', look: -0.4, blink: B, seed: 7, facing: -1, headTilt: 7,
         L: 'temple', R: { kind: 'grab', t: [512, 648] } });
       drawTee(p); drawBowl(p, 500, 640, 1);
@@ -374,7 +374,7 @@ export const actorsAt = (f, T) => {
     }, 'heroComment' + (shrug ? 's' : 'p') + (B > 0 ? 'b' : ''));
   } else if (f < 1900) {
     const shock = f >= 1741;
-    heroAt(-12.3, 2.9, 1.02, (p) => {
+    heroAt(-13.05, 3.05, 1.02, (p) => {
       T.poseFront(p, HERO, { expr0: shock ? 'shock' : 'nervous', look: -0.6, blink: B, seed: 7, facing: -1,
         headTilt: shock ? -6 : 6, tilt: shock ? -4 : 2,
         L: shock ? 'cheek' : 'point', R: shock ? 'cheek' : 'hang' }); drawTee(p);

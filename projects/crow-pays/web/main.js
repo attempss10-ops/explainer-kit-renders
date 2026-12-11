@@ -178,7 +178,7 @@ function tree(x, z, s = 1, big = false) {
   canopies.push(can); return g;
 }
 tree(-16, -1.2, 1.25, true);           // the tearing tree
-tree(10.5, -2.5, 1.0); tree(-9.5, 6.5, 0.9); tree(20, 4, 1.1); tree(-24, 3, 1.05);
+tree(10.5, -2.5, 1.0); tree(-5.5, 13.5, 0.9); tree(20, 4, 1.1); tree(-24, 3, 1.05);
 tree(33, -3, 1.15); tree(-34, -4, 1.0); tree(26, 25, 1.0); tree(-22, 26, 1.1);
 for (let i = 0; i < 10; i++) { const b = add(sph(0.55 + (i % 3) * 0.18), M.bush, -20 + i * 4.6 + (i % 2), 0.42, 8.6, world); b.scale.y = 0.75; }
 // flower beds
