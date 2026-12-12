@@ -121,9 +121,9 @@ const bubbles=[];for(let i=0;i<16;i++){const a=i*2.4,r=.06+((i*53)%20)/100;
   const b=add(new THREE.SphereGeometry(.018+((i*29)%10)/600,8,6),new THREE.MeshBasicMaterial({color:'#ffd98a'}),Math.cos(a)*r,.115,Math.sin(a)*r,pan,false);bubbles.push(b);}
 // flames: layered cones, additive
 const flames=[];
-const flameMats=[new THREE.MeshBasicMaterial({color:'#e85d0c',transparent:true,opacity:.78,blending:THREE.AdditiveBlending,depthWrite:false}),
- new THREE.MeshBasicMaterial({color:'#f59a1c',transparent:true,opacity:.85,blending:THREE.AdditiveBlending,depthWrite:false}),
- new THREE.MeshBasicMaterial({color:'#ffd23c',transparent:true,opacity:.9,blending:THREE.AdditiveBlending,depthWrite:false})];
+const flameMats=[new THREE.MeshBasicMaterial({color:'#d94f04',transparent:true,opacity:.78,blending:THREE.AdditiveBlending,depthWrite:false}),
+ new THREE.MeshBasicMaterial({color:'#ef7d10',transparent:true,opacity:.85,blending:THREE.AdditiveBlending,depthWrite:false}),
+ new THREE.MeshBasicMaterial({color:'#ffb02e',transparent:true,opacity:.9,blending:THREE.AdditiveBlending,depthWrite:false})];
 for(let i=0;i<10;i++){const a=i/10*Math.PI*2,r=(i%3)*.09;
   const f=add(new THREE.ConeGeometry(.11-(i%3)*.025,.72,7),flameMats[i%3],-.38+Math.cos(a)*r,1.42,-1.56+Math.sin(a)*r,world,false);
   f.userData={a,r,ph:i*1.37};flames.push(f);}
@@ -138,10 +138,10 @@ const sinkDrops=[];for(let i=0;i<12;i++){const d=add(new THREE.SphereGeometry(.0
   d.userData={x:-.38+Math.cos(i*2.4)*.14,z:-1.56+Math.sin(i*2.4)*.12,ph:i/12};sinkDrops.push(d);}
 // water jug (3D prop, hero right hand)
 const jug=new THREE.Group();world.add(jug);
-add(cyl(.13,.16,.34,18),M.glass,0,0,0,jug);
+add(cyl(.13,.16,.34,18),toon({color:'#a8d8ee'}),0,0,0,jug);add(cyl(.135,.135,.07,18),M.white,0,.1,0,jug,false);
 add(cyl(.115,.14,.24,18),M.water,0,-.03,0,jug,false);
 const jHandle=add(new THREE.TorusGeometry(.11,.022,8,18,Math.PI),M.teal,-.15,.02,0,jug);jHandle.rotation.z=Math.PI/2;
-const jSpout=add(cyl(.035,.07,.16,10),M.glass,.16,.16,0,jug);jSpout.rotation.z=-.7;
+const jSpout=add(cyl(.035,.07,.16,10),toon({color:'#a8d8ee'}),.16,.16,0,jug);jSpout.rotation.z=-.7;
 // water stream (angled cylinder, scaled when pouring)
 const stream=add(cyl(.022,.03,1,8),M.water,0,0,0,world,false);stream.visible=false;
 // metal lid + mitt
@@ -180,16 +180,16 @@ function drawPal(p,o){T.poseFront(p,PAL,o);p.poly([[240,598],[360,598],[360,622]
 const OPEN={pos:[-.5,1.72,2.35],look:[-.55,1.18,-1.5],fov:52};
 const KEYS=[
  {f:0,...OPEN},{f:60,pos:[-.3,1.68,2.2],look:[-.5,1.18,-1.55],fov:50},
- {f:130,pos:[.15,1.75,2.15],look:[-.55,1.22,-1.56],fov:48},
+ {f:130,pos:[-.05,1.75,2.3],look:[-.65,1.22,-1.56],fov:48},
  {f:200,pos:[-1.25,1.72,2.45],look:[-.8,1.22,-1.3],fov:52},
- {f:285,pos:[-.25,1.66,1.85],look:[-.5,1.18,-1.56],fov:47},
+ {f:285,pos:[-.45,1.66,2.0],look:[-.65,1.18,-1.56],fov:47},
  {f:360,pos:[.3,1.78,1.95],look:[-.38,1.35,-1.56],fov:50},
  {f:455,pos:[1.0,1.9,2.8],look:[-.3,1.28,-1.6],fov:54},
  {f:520,pos:[-1.15,1.7,2.35],look:[-.6,1.15,-1.55],fov:50},
  {f:600,pos:[-.75,1.64,2.15],look:[-.6,1.1,-1.56],fov:48},
  {f:675,pos:[-2.35,1.78,2.65],look:[-2.2,1.18,-1.4],fov:53},
- {f:745,pos:[-1.8,1.74,2.5],look:[-1.15,1.14,-1.45],fov:51},
- {f:830,pos:[.1,1.68,2.15],look:[-.75,1.1,-1.5],fov:50},
+ {f:745,pos:[-1.95,1.74,2.6],look:[-1.5,1.14,-1.45],fov:51},
+ {f:830,pos:[-.35,1.68,2.35],look:[-1.05,1.1,-1.5],fov:50},
  {f:868,...OPEN},{f:899,...OPEN}];
 function camAt(f){let c=KEYS[KEYS.length-1];
  if(f<=KEYS[0].f)c=KEYS[0];else for(let i=0;i<KEYS.length-1;i++){const a=KEYS[i],b=KEYS[i+1];
@@ -240,7 +240,7 @@ window.renderFrame=(f)=>{
    fl.position.x=-.38+Math.cos(u.a)*u.r*(1+flame*.35);
    fl.position.z=-1.56+Math.sin(u.a)*u.r*(1+flame*.35);
    fl.rotation.z=.14*Math.sin(f*.8+u.ph);});
- fireLight.intensity=flame*6*(0.85+.3*Math.sin(f*1.9));
+ fireLight.intensity=flame*4*(0.85+.3*Math.sin(f*1.9));
  glowRing.material=burnerGlow;burnerGlow.color.set(f>=545?'#3a3f46':'#ff5a1e');
  knobs[0].mark.rotation.z=f>=540?-1.9*seg(f,540,552):0;
  knobs[0].mark.position.x=knobs[0].x+(f>=540?-.045*seg(f,540,552):0);
