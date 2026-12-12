@@ -151,8 +151,8 @@ function building(x, z, w, d, h, mat, ry = 0) {
 }
 building(-24, -15, 11, 7, 7, M.plaster); building(-8, -16, 9, 7, 5.6, M.plaster2);
 building(28, -15, 10, 7, 6.4, M.plaster3); building(42, -16, 9, 7, 5.4, M.plaster);
-building(-20, 16, 10, 7, 6, M.plaster3, Math.PI); building(30, 16, 9, 7, 5.6, M.plaster2, Math.PI);
-building(70, -15, 10, 7, 6, M.plaster2); building(84, 17, 9, 7, 5.4, M.plaster, Math.PI);
+building(-20, 27, 10, 7, 6, M.plaster3, Math.PI); building(30, 27, 9, 7, 5.6, M.plaster2, Math.PI);
+building(70, -15, 10, 7, 6, M.plaster2); building(84, 28, 9, 7, 5.4, M.plaster, Math.PI);
 // petrol station near intersection
 { const g = new THREE.Group(); g.position.set(-16, 0, -11); world.add(g);
   add(tbox(11, 0.35, 7, 2), M.white, 0, 4.6, 0, g);
@@ -253,7 +253,7 @@ function tree(x, z, s = 1) {
   }
   canopies.push(can); return g;
 }
-for (const [tx, tz, ts] of [[-34, -9, 1.1], [-30, 11, 1.0], [24, 11, 0.95], [38, -10, 1.1], [64, 12, 1.0], [76, -10, 1.15], [92, 14, 1.0], [118, -6, 1.1], [128, 16, 0.95], [172, -4, 1.1], [184, 16, 1.0], [-46, 2, 1.15], [200, 4, 1.1]])
+for (const [tx, tz, ts] of [[-34, -9, 1.1], [-30, 11, 1.0], [24, -11, 0.95], [38, -10, 1.1], [64, -12, 1.0], [76, -10, 1.15], [92, -8, 1.0], [118, -6, 1.1], [128, -6, 0.95], [172, -4, 1.1], [184, 16, 1.0], [-46, 2, 1.15], [200, 4, 1.1]])
   tree(tx, tz, ts);
 for (let x = -50; x < 205; x += 26) {
   const zc = roadZ(x);
@@ -642,7 +642,7 @@ function worldState(S, f) {
   placeLabel(labelOutage, S.labelOutage, S.truckX - 0.5, 5.1, S.truckZ + 1.2, f);
   placeLabel(labelBulk, S.labelBulk, 52, 5.3, 1.2, f);
   placeLabel(labelBaffle, S.labelBaffle, 51, 5.3, 1.2, f);
-  placeLabel(labelNoBaffle, S.labelNoBaffle, S.milkX + 0.5, 5.3, S.milkZ + 1.2, f);
+  placeLabel(labelNoBaffle, S.labelNoBaffle, S.milkX + 3.0, 5.3, S.milkZ + 1.2, f);
 }
 
 function drawActors(list, cam) {

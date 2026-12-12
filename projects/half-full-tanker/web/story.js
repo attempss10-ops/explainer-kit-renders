@@ -203,7 +203,7 @@ export const actorsAt = (f, T) => {
   const bb = (f < 147 || f >= 2070) ? blinkAt(0, 7) : B;
   out.push({ key: 'driver' + expr + (wheel ? 'w' : '') + (bb > 0 ? 'b' : '') + Math.round(tilt),
     draw: (p) => { T.poseFront(p, HERO, { expr0: expr, look, blink: bb, seed: 7, facing: 1, headTilt, tilt, sit: { seatY: 760, face: 1 }, L, R }); drawTee(p); if (wheel) drawWheel(p, 460, 640); },
-    x: S.truckX + 4.35, y: 0.92, z: S.truckZ + 0.98, s: 0.82, tint, order: 3, ground: 0.02, blob: false });
+    x: S.truckX + 4.35, y: 1.42, z: S.truckZ + 0.98, s: 0.9, tint, order: 3, ground: 0.02, blob: false });
   // ---- depot workers ----
   if (S.workers > 0.03) {
     const drilling = S.drill > 0.03;
@@ -224,7 +224,7 @@ export const actorsAt = (f, T) => {
       draw: (p) => { T.poseFront(p, MILK, { expr0: braking ? 'stern' : 'grin', look: braking ? 0.65 : 0.1, blink: blinkAt(f, 9), seed: 9, facing: 1,
         headTilt: f >= 1740 && f < 1814 ? Math.sin(f * 0.35) * 9 : 3, tilt: braking ? 3 : 0, sit: { seatY: 760, face: 1 },
         L: braking ? { kind: 'grab', t: [408, 648] } : 'wave', R: { kind: 'grab', t: [512, 648] } }); drawWheel(p, 460, 640); },
-      x: S.milkX + 4.35, y: 0.92, z: S.milkZ + 0.98, s: 0.82, tint, order: 3, ground: 0.02, blob: false });
+      x: S.milkX + 4.35, y: 1.42, z: S.milkZ + 0.98, s: 0.9, tint, order: 3, ground: 0.02, blob: false });
     out.push({ key: 'dairyworker',
       draw: (p) => { T.poseFront(p, W2, { expr0: 'grin', look: 0.3, blink: blinkAt(f, 11), seed: 11, facing: 1, headTilt: 3,
         L: { kind: 'grab', t: [400, 660] }, R: 'wave' }); drawCan(p, 405, 655); },
